@@ -14,3 +14,4 @@
 | P10 | 画面の PR を先にマージすると、無い関数を呼ぶ | 公開順の逆転（2026-12-04 PR 7 でも発生） | 必ず DB → 関数 → 画面 |
 | P11 | 一時的な画像がリポジトリに入りかけた | スクリーンショットの保存先を相対パスで書き、web の中で実行した | 保存先は絶対パスで一時フォルダに。コミット前に `git status` |
 | P12 | ローカルの Supabase が全部は起動しない（クラウドの作業環境） | 一部の部品の取得先がネットワークで止められている | DB だけ起動：`npx supabase start -x studio,imgproxy,mailpit,logflare,vector,edge-runtime,realtime,postgres-meta,supavisor,kong,postgrest,gotrue,storage-api`。テストは `DO_NOT_TRACK=1 SUPABASE_TELEMETRY_DISABLED=1 npx supabase test db`。Docker が止まっていれば `dockerd &` |
+| P13 | 取引一覧で「クリア」や「全期間」のボタンが状態によって出たり消えたりし、2行目に回って一覧が上下にずれた（2026-12-08、開発者の指摘：タブで簡単に切り替えられるのに位置が変わるのは不自然） | 状態ごとにボタンの数を変えていた | 絞り込みの行は**どの状態でもボタンの数と並びを変えず1行に固定**する。外す操作は各ボタンの中で（もう一度押す・シートの「すべて」）。見本の段階で「選んでいる状態」「選んでいない状態」を並べて位置が変わらないか確かめる |
