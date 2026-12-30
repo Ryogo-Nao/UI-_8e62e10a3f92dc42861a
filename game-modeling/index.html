@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>コードで作る草原</title>
+<meta name="claude:search" content="画像も3Dファイルも使わず、コードだけで組み立てたアニメ調の3Dの草原。木・草・地面・岩・キャラクター・空・魔法を選ぶと、作り方を1手順ずつ見られる。Three.js で作った、ゲームの背景とキャラクターのモデリング見本。指やマウスで見回せる。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="3Dの草原。ドラッグで見回せます"></canvas>
+
+<div id="loading" role="status">
+  <p>草原を組み立てています</p>
+  <div id="bar"><i></i></div>
+  <small id="what">準備中</small>
+</div>
+
+<section id="lesson" hidden aria-live="polite">
+  <p id="file"></p>
+  <pre id="code"></pre>
+  <h2 id="title"></h2>
+  <p id="note"></p>
+  <div id="steps">
+    <button id="prev" aria-label="前の手順">‹</button>
+    <div id="dots"></div>
+    <button id="next" aria-label="次の手順">›</button>
+  </div>
+</section>
+
+<div id="acts" hidden>
+  <button id="cast">魔法を使う</button>
+  <button id="near" aria-pressed="false">近くで見る</button>
+  <button id="again">組み立て直す</button>
+</div>
+
+<nav id="parts" aria-label="見るもの" hidden></nav>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

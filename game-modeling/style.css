@@ -1,0 +1,57 @@
+/* 色の役割: 地 = 動画と同じ濃い灰、文字 = 生成り、目印 = 橙（いま見ている手順だけに使う） */
+:root { --bg: #1e1e1e; --ink: #f4efe2; --soft: #b9b3a5; --mark: #f0a04b; --leaf: #2f6b34; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); color-scheme: dark; overflow: hidden;
+  font: 500 16px/1.7 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Yu Gothic', sans-serif; }
+[hidden] { display: none !important; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+button { font: inherit; color: inherit; background: none; border: 0; min-height: 44px; min-width: 44px; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+
+#loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: var(--bg); transition: opacity .6s; }
+#loading.done { opacity: 0; pointer-events: none; }
+#loading p { margin: 0; font-size: 20px; font-weight: 800; }
+#bar { width: min(280px, 70vw); height: 8px; border-radius: 4px; background: #3a3a38; overflow: hidden; }
+#bar i { display: block; height: 100%; width: 0; background: #8fc74a; transition: width .2s; }
+small { color: var(--soft); font-size: 14px; }
+
+/* 説明文の後ろを暗くして、どんな背景でも読めるようにする */
+.study::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, #1e1e1ef5 24%, #1e1e1e00 52%); }
+
+#parts, #lesson, #acts, #loading { z-index: 1; }
+#parts { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: safe center; gap: 4px; padding: 8px 12px 12px;
+  overflow-x: auto; scrollbar-width: none; background: linear-gradient(transparent, #1e1e1ecc 45%); }
+#parts button { flex: none; padding: 0 16px; border-radius: 22px; font-weight: 800; }
+#parts button[aria-current=true] { background: var(--ink); color: #1e1e1e; }
+
+#acts { position: fixed; right: 16px; bottom: 76px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+#acts button { padding: 0 18px; border-radius: 22px; background: #1e1e1ed9; font-weight: 800; }
+#acts #cast { background: #d3f05c; color: #1f3310; }
+
+#lesson { position: fixed; left: clamp(20px, 5vw, 72px); top: 50%; transform: translateY(-54%); width: min(430px, 38vw); }
+#file { margin: 0; color: var(--soft); font: 500 14px 'JetBrains Mono', monospace; }
+#code { margin: 4px 0 22px; font: 500 17px/1.6 'JetBrains Mono', monospace; color: #ffd9a0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#title { margin: 0; font-size: clamp(24px, 2.6vw, 34px); line-height: 1.25; font-weight: 800; text-wrap: balance; }
+#note { margin: 10px 0 18px; color: #dcd6c8; }
+#steps { display: flex; align-items: center; gap: 4px; margin-left: -12px; }
+#prev, #next { font-size: 30px; line-height: 1; border-radius: 50%; }
+#prev:hover, #next:hover { background: #ffffff1a; }
+#prev:disabled, #next:disabled { opacity: .3; cursor: default; }
+#dots { display: flex; }
+#dots button { min-width: 28px; display: grid; place-items: center; padding: 0; }
+#dots button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #6d695f; transition: .2s; }
+#dots button[aria-current=step]::before { background: var(--mark); transform: scale(1.5); }
+
+@media (max-width: 760px) {
+  .study::after { background: linear-gradient(0deg, #1e1e1ef5 36%, #1e1e1e00 54%); }
+  #parts { justify-content: flex-start; }
+  #acts { left: 12px; right: 12px; justify-content: center; }
+  #acts button { padding: 0 14px; font-size: 15px; }
+  #lesson { left: 0; right: 0; top: auto; bottom: 64px; width: auto; transform: none; padding: 0 20px; }
+  #code { font-size: 14px; margin-bottom: 8px; }
+  #title { font-size: 22px; }
+  #note { margin: 4px 0 4px; font-size: 15px; line-height: 1.6; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

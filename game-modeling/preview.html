@@ -1,0 +1,32 @@
+<!DOCTYPE html><meta charset="utf-8"><title>部品の試し見</title>
+<style>body{margin:0;background:#1e1e1e;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module">
+// 部品を1つだけ表示する開発用ページ。
+// 例: preview.html?file=trees.js&make=createTree&args={"seed":1}&step=2&cam=0,4,14&look=0,3,0&t=1.5&stage=1&sky=1
+import * as THREE from 'three';
+import { AIR, createSun } from './src/air.js';
+import { createStage } from './src/land.js';
+const q = new URLSearchParams(location.search), v = (k, d) => (q.get(k) ?? d).split(',').map(Number);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.append(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(q.get('sky') ? '#6fb1e6' : '#1e1e1e');
+const cam = new THREE.PerspectiveCamera(+(q.get('fov') ?? 35), innerWidth / innerHeight, 0.1, 400);
+cam.position.set(...v('cam', '0,4,14')); cam.lookAt(...v('look', '0,2.5,0'));
+scene.add(createSun(12));
+if (q.get('stage') !== '0') scene.add(createStage(7).group);
+if (q.get('file')) {
+  const m = await import('./src/' + q.get('file'));
+  const it = await m[q.get('make')](q.get('args') ? JSON.parse(q.get('args')) : undefined);
+  scene.add(it.group);
+  if (q.get('step')) it.setStep(+q.get('step'));
+  if (q.get('call')) it[q.get('call')]();
+  // t 秒まで少しずつ進める（粒子など、時間で動くもののため）
+  const t = +(q.get('t') ?? 1);
+  for (let s = 0; s <= t; s += 1 / 30) { AIR.uTime.value = s; it.update?.(s, 1 / 30); }
+}
+r.render(scene, cam); r.render(scene, cam);
+console.log('triangles', r.info.render.triangles, 'calls', r.info.render.calls);
+window.ready = true;
+</script>
