@@ -28,7 +28,16 @@ small { color: var(--soft); font-size: 14px; }
 
 #acts { position: fixed; right: 16px; bottom: 76px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 #acts button { padding: 0 18px; border-radius: 22px; background: #1e1e1ed9; font-weight: 800; }
-#acts #cast { background: #d3f05c; color: #1f3310; }
+#acts #walk, .walking #acts #cast { background: #d3f05c; color: #1f3310; }
+.walking #acts #walk { background: #1e1e1ed9; color: inherit; }
+#acts [aria-hidden] { display: none; }
+
+/* 歩くときのスティック。指で触る端末だけに出す（main.js が出し分ける） */
+#stick { position: fixed; z-index: 1; left: 20px; bottom: 80px; width: 124px; height: 124px; border-radius: 50%; touch-action: none; cursor: pointer;
+  background: #1e1e1e80; border: 2px solid #f4efe299; display: grid; place-items: center; user-select: none; -webkit-user-select: none; }
+#stick i { width: 52px; height: 52px; border-radius: 50%; background: var(--ink); pointer-events: none; }
+#tips { position: fixed; z-index: 1; left: 50%; top: 20px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 6px 18px;
+  border-radius: 20px; background: #1e1e1ed9; font-size: 15px; text-align: center; pointer-events: none; transition: opacity .5s; }
 
 #lesson { position: fixed; left: clamp(20px, 5vw, 72px); top: 50%; transform: translateY(-54%); width: min(430px, 38vw); }
 #file { margin: 0; color: var(--soft); font: 500 14px 'JetBrains Mono', monospace; }
@@ -51,12 +60,13 @@ small { color: var(--soft); font-size: 14px; }
   #acts { flex-wrap: nowrap; gap: 6px; }
   #acts button { padding: 0 clamp(10px, 3.6vw, 16px); font-size: clamp(14px, 3.8vw, 16px); white-space: nowrap; }
   #lesson { left: 0; right: 0; top: auto; bottom: 64px; width: auto; transform: none; padding: 0 20px; }
+  .walking #acts { left: auto; }
   #code { font-size: 14px; margin-bottom: 8px; }
   #title { font-size: 22px; }
   #note { margin: 4px 0 4px; font-size: 15px; line-height: 1.6; }
 }
 /* 横向きのスマホ: 高さが足りないので、説明文を小さくしてボタン列の上に置く */
-@media (max-height: 480px) { #acts { top: 12px; bottom: auto; justify-content: flex-end; } }
+@media (max-height: 480px) { #acts { top: 12px; bottom: auto; justify-content: flex-end; } #tips { top: 64px; } #stick { bottom: 70px; } }
 @media (max-height: 480px) and (min-width: 761px) {
   #lesson { top: auto; bottom: 62px; transform: none; left: 20px; }
   #code { font-size: 14px; margin-bottom: 8px; } #title { font-size: 21px; } #note { font-size: 14px; margin: 4px 0; }

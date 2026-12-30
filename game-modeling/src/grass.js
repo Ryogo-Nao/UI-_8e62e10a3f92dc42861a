@@ -88,7 +88,12 @@ function grassMaterial({ sway = 1, tint = 0, bent = 1, rib = 0.35, fat = 1 } = {
       // 風。世界の向きで吹くので、株の回転と拡大を打ち消してから足す
       mat3 turn = mat3(instanceMatrix); float big2 = dot(turn[1], turn[1]);
       vec3 root = (modelMatrix * instanceMatrix * vec4(aRoot.x, 0.0, aRoot.y, 1.0)).xyz;
-      transformed += (windAt(root, t * t * high * 0.62) * uSway) * turn / sqrt(big2);
+      vec3 move = windAt(root, t * t * high * 0.62) * uSway;
+      // キャラのまわりの草は、外へたおれてよける
+      vec2 away_ = root.xz - uHero.xz;
+      float near_ = smoothstep(0.62, 0.12, length(away_)) * step(abs(root.y - uHero.y), 0.8);
+      move += vec3(normalize(away_ + 1e-4) * 0.55, -0.45).xzy * near_ * t * high;
+      transformed += move * turn / sqrt(big2);
       // 地面(land.js)とまったく同じ模様で根もとの緑を決める → 草が地面に溶けこむ
       vec2 q = root.xz;
       float tone = mix(noise2(q * vec2(0.7, 2.2)), noise2(q * vec2(2.2, 0.7) + 9.0), smoothstep(0.35, 0.65, noise2(q * 0.45 + 3.0)));

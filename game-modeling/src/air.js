@@ -15,6 +15,7 @@ export const AIR = {
   uMist:    { value: new THREE.Color('#a9d3e6') },  // 遠くのかすみの色
   uFog:     { value: 0.0 },                         // かすみの濃さ。0 = なし
   uWind:    { value: 1.0 },
+  uHero:    { value: new THREE.Vector3(0, -99, 0) },  // キャラの足もと。草がよける（-99 = いない）
 };
 
 /** "#6CAD42" を GLSL の vec3(...) に変える（計算に合う明るさへの変換こみ） */
@@ -50,7 +51,7 @@ export function toon(o = {}) {
   const f = (n) => Number(n).toFixed(4);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, AIR, uniforms);
-    const shared = `uniform float uTime, uFog, uWind; uniform vec3 uSunDir, uSunTint, uShade, uMist;
+    const shared = `uniform float uTime, uFog, uWind; uniform vec3 uSunDir, uSunTint, uShade, uMist, uHero;
       varying vec3 vWorld; varying vec3 vUp;\n${NOISE_GLSL}\n${WIND_GLSL}\n`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${shared}${vertPars}`)

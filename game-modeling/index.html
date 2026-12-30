@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>コードで作る草原</title>
-<meta name="claude:search" content="画像も3Dファイルも使わず、コードだけで組み立てたアニメ調の3Dの草原。木・草・地面・岩・キャラクター・空・魔法を選ぶと、作り方を1手順ずつ見られる。Three.js で作った、ゲームの背景とキャラクターのモデリング見本。指やマウスで見回せる。">
+<meta name="claude:search" content="画像も3Dファイルも使わず、コードだけで組み立てたアニメ調の3Dの草原。木・草・地面・岩・キャラクター・空・魔法を選ぶと、作り方を1手順ずつ見られる。Three.js で作った、ゲームの背景とキャラクターのモデリング見本。キャラクターをキーボードやスティックで歩かせて、草原を散歩できる。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=JetBrains+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
@@ -31,10 +31,14 @@
 </section>
 
 <div id="acts" hidden>
+  <button id="walk">歩く</button>
   <button id="cast">魔法を使う</button>
   <button id="near" aria-pressed="false">近くで見る</button>
   <button id="again">組み立て直す</button>
 </div>
+
+<div id="stick" role="img" aria-label="指でたおすと歩くスティック" hidden><i></i></div>
+<p id="tips" hidden></p>
 
 <nav id="parts" aria-label="見るもの" hidden></nav>
 <script type="module" src="src/main.js" onerror="lost()"></script>

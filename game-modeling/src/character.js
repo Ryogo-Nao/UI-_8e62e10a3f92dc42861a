@@ -3,11 +3,19 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, hex, outline, toon } from './air.js';
-import { lerp, seeded, smoothstep } from './wave.js';
+import { clamp, lerp, seeded, smoothstep } from './wave.js';
 import { faceTextures, headGeometry, headPoint, readTable } from './face.js';
 import { C, GRIP, TAU, V, ball, crystal, flower, mixC, place, sheet, staffParts, tube } from './staff.js';
 
 const deg = Math.PI / 180;
+/** 頂点に「どの骨と一緒に動くか」の印を付ける。最後の数が種類:
+ *  1 右足, 2 左足（前の3つ = もも・すね・足の割合） / 3 スカート（1つめ = 押し出す前の半径、2つめ = 正面のリボンなら1） / 4 背中の帯 / 5 髪 / 6 胴 */
+const rig = (geo, fn) => {
+  const p = geo.attributes.position, a = new Float32Array(p.count * 4);
+  for (let i = 0; i < p.count; i++) a.set(fn(p.getX(i), p.getY(i), p.getZ(i)), i * 4);
+  geo.setAttribute('aLeg', new THREE.BufferAttribute(a, 4));
+  return geo;
+};
 const HEAD = V(0, 1.452, 0.004);            // 頭の中心
 const NECK = V(0, 1.33, -0.005);            // 首をかしげるときの軸
 const SHOULDER = 0.138, SHOULDER_Y = 1.212; // 肩の位置
@@ -46,16 +54,29 @@ function bodyParts() {
     { ...skin, seg: 6, sides: 4, col: C('#efb7a4'), lift, ink: 0 }));
   const LEG = [[0.04, 0.026, 0.028, 0.028], [0.12, 0.026, 0.026, 0.030], [0.26, 0.037, 0.034, 0.046], [0.34, 0.036, 0.036, 0.043], [0.42, 0.037, 0.043, 0.036],
     [0.52, 0.045, 0.050, 0.044], [0.66, 0.057, 0.060, 0.058], [0.80, 0.062, 0.064, 0.068]];
-  for (const s of [-1, 1]) L.push(limb(LEG, legAt(s), { ...skin, outside: (p) => V(p.x - legX(s, p.y), 0, p.z) }, 14, 24));
+  for (const s of [-1, 1]) L.push(rig(limb(LEG, legAt(s), { ...skin, outside: (p) => V(p.x - legX(s, p.y), 0, p.z) }, 14, 36), legBones(s)));
   // 足先（完成形ではブーツの中に隠れる）
   const FOOT = [[0.002, 0.024, 0.084, 0.030], [0.022, 0.027, 0.088, 0.032], [0.045, 0.026, 0.060, 0.030], [0.075, 0.026, 0.034, 0.028]];
-  for (const s of [-1, 1]) L.push(limb(FOOT, legAt(s), { ...skin, outside: (p) => V(p.x - legX(s, p.y), p.y - 0.03, p.z - 0.02) }, 14, 8));
+  for (const s of [-1, 1]) L.push(rig(limb(FOOT, legAt(s), { ...skin, outside: (p) => V(p.x - legX(s, p.y), p.y - 0.03, p.z - 0.02) }, 14, 8), legBones(s)));
   return L;
 }
+const footZ = (s) => (s < 0 ? 0.02 : -0.012);
 const legX = (s, y) => s * lerp(0.062, 0.058, y);
 /** 足先を少し外へ向け、右足をわずかに前に出す */
 const legAt = (s) => (x, y, z) => { const a = s * 0.2 * (1 - smoothstep(0.1, 0.7, y));
-  return V(legX(s, y) + x * Math.cos(a) + z * Math.sin(a), y, z * Math.cos(a) - x * Math.sin(a) + (s < 0 ? 0.02 : -0.012) * (1 - y / 0.8)); };
+  return V(legX(s, y) + x * Math.cos(a) + z * Math.sin(a), y, z * Math.cos(a) - x * Math.sin(a) + footZ(s) * (1 - y / 0.8)); };
+/* 足の関節（立ち姿での位置）。ここを曲げて歩かせる */
+const HIP_Y = 0.80, KNEE_Y = 0.43, ANKLE_Y = 0.078, TURN = 0.2;   // TURN = 立つとき足先を外へ開く角度
+const BALL = 0.062, HEEL = -0.036;                                // 足の中で地面を押す点: 指のつけ根 と かかと
+const hipAt = (s) => V(s * 0.058, HIP_Y, 0), kneeAt = (s) => V(s * 0.060, KNEE_Y, footZ(s) * (1 - KNEE_Y / 0.8) + 0.010);
+const soleAt = (s) => V(s * 0.0618, 0, footZ(s) * 0.9);            // 足首の真下の地面
+/** 足の頂点の「骨の割合」。関節の近くは2本の骨を混ぜると、曲げてもすき間ができない */
+const legBones = (s) => (x, y, z) => {
+  const o = soleAt(s), ahead = (x - o.x) * Math.sin(s * TURN) + (z - o.z) * Math.cos(s * TURN);   // かかと→つま先の向きの位置
+  const thigh = smoothstep(KNEE_Y - 0.055, KNEE_Y + 0.055, y), foot = 1 - smoothstep(0.060, 0.125, y);
+  const toe = foot * smoothstep(BALL - 0.018, BALL + 0.018, ahead);
+  return [thigh, (1 - thigh) * (1 - foot), foot - toe, s < 0 ? 1 : 2];   // 足りない分（1 - 合計）が つま先
+};
 
 /* ───────── 服 ───────── */
 
@@ -74,7 +95,7 @@ const petalCloth = ({ a, half, top, len, dip, grow, flare }) => (u, v) => {
 };
 
 function skirtParts() {
-  const L = [], sway = (u, v, p) => swing(p.y);
+  const L = [], sway = (u, v, p) => swing(p.y), belt = (g) => { g.userData.belt = true; L.push(g); };   // belt = 正面の長いリボン
   // 下に見える緑のひだスカート
   const pleat = (g) => (u, v) => skirtPoint(u * TAU, lerp(0.96, 0.445 + 0.010 * Math.cos(u * TAU * 18), v), g + 0.013 * v * Math.cos(u * TAU * 18));
   L.push(sheet(pleat(-0.006), 126, 8, { pal: 'green', wrap: true, outside: outTorso, sway,
@@ -108,12 +129,13 @@ function skirtParts() {
   // 正面の長い緑のリボン。先は三角にとがらせる
   const rib = (g) => (u, v) => { const x = u * 2 - 1, y = lerp(0.945, 0.505 + 0.055 * Math.abs(x), v), w = lerp(0.030, 0.062, Math.pow(v, 0.8));
     const r = readTable(BELL, y)[0]; return skirtPoint(x * w / r, y, 0.062 + g - 0.044 * smoothstep(0.84, 0.965, y) - 0.016 * smoothstep(0.74, 0.62, y) + 0.004 * Math.cos(x * 9)); };
-  L.push(sheet(rib(0), 10, 18, { pal: 'green', outside: outTorso, sway, col: (u) => (Math.abs(u - 0.5) < 0.06 ? C('#63bd9a') : C('#2f9473')) }));
+  belt(sheet(rib(0), 10, 18, { pal: 'green', outside: outTorso, sway, col: (u) => (Math.abs(u - 0.5) < 0.06 ? C('#63bd9a') : C('#2f9473')) }));
   const band = (v0, v1) => (u, v) => rib(0.0025)(u, lerp(v0, v1, v));
-  L.push(sheet(band(0.895, 0.925), 10, 1, { pal: 'gold', outside: outTorso, sway, ink: 0 }));
+  belt(sheet(band(0.895, 0.925), 10, 1, { pal: 'gold', outside: outTorso, sway, ink: 0 }));
   const edge = []; for (let i = 0; i <= 8; i++) edge.push(rib(0)(0, i / 8)); for (let i = 1; i < 6; i++) edge.push(rib(0)(i / 6, 1)); for (let i = 8; i >= 0; i--) edge.push(rib(0)(1, i / 8));
-  L.push(tube(edge, 0.0024, { pal: 'green', col: C('#1f7a62'), seg: 40, sides: 4, out: outTorso, sway }));
-  return L;
+  belt(tube(edge, 0.0024, { pal: 'green', col: C('#1f7a62'), seg: 40, sides: 4, out: outTorso, sway }));
+  // 布ごとに「体の軸から布までの距離」を覚えておく。歩くとき、足がこれより外へ出たら布を押し出す
+  return L.map((g) => rig(g, (x, y, z) => { const p = skirtPoint(Math.atan2(x, z / 0.83), y, -0.020); return [Math.hypot(p.x, p.z), g.userData.belt ? 1 : 0, 0, 3]; }));
 }
 
 function outfitParts() {
@@ -164,24 +186,25 @@ function outfitParts() {
     L.push(bow(back, s, 0.085, 0.95, -0.30, 0.12));
     const P = [[0.01, 0.95, -0.095], [0.05, 0.84, -0.170], [0.10, 0.68, -0.235], [0.135, 0.52, -0.275], [0.185, 0.37, -0.285], [0.215, 0.27, -0.31]].map(([x, y, z]) => V(s * x, y, z));
     const w = (t) => 0.016 + 0.030 * Math.pow(t, 0.7), sw = (u, t) => 0.034 * t * t, o = (p, t) => V(s * 0.35 + 0.5 * Math.sin(t * 6), 0.1, -1);
-    L.push(tube(P, w, { pal: 'green', th: 0.0018, out: o, seg: 22, sides: 8, sway: sw, ease: (t) => t * 0.985 }));
-    L.push(tube(P, (t) => w(t) + 0.0025, { pal: 'gold', th: 0.0026, out: o, seg: 3, sides: 8, sway: 0.031, ease: (t) => 0.94 + t * 0.035 }));
+    for (const g of [tube(P, w, { pal: 'green', th: 0.0018, out: o, seg: 22, sides: 8, sway: sw, ease: (t) => t * 0.985 }),
+      tube(P, (t) => w(t) + 0.0025, { pal: 'gold', th: 0.0026, out: o, seg: 3, sides: 8, sway: 0.031, ease: (t) => 0.94 + t * 0.035 })]) L.push(rig(g, () => [0, 0, 0, 4]));
   }
 
   // 白いブーツ
   const BOOT = [[0.000, 0.030, 0.098, 0.036], [0.012, 0.033, 0.104, 0.038], [0.030, 0.034, 0.100, 0.038], [0.050, 0.032, 0.078, 0.036], [0.070, 0.030, 0.052, 0.034],
     [0.095, 0.029, 0.035, 0.033], [0.15, 0.032, 0.033, 0.036], [0.21, 0.039, 0.038, 0.047], [0.235, 0.042, 0.042, 0.050]];
   for (const s of [-1, 1]) {
-    const at = legAt(s), axis = (p) => V(p.x - legX(s, p.y), 0.2 * (p.y - 0.02), p.z - 0.02);
+    const boot = [], at = legAt(s), axis = (p) => V(p.x - legX(s, p.y), 0.2 * (p.y - 0.02), p.z - 0.02);
     const toe = (x, y, z) => at(x * (z > 0.05 ? 1 - (z - 0.05) * 4 : 1), y, z);    // つま先を細く
-    L.push(limb(BOOT, toe, { outside: axis }, 20, 26));
-    L.push(sheet((u, v) => { const a = u * TAU, c = Math.cos(a); return toe(Math.sin(a) * 0.031 * v, 0.001, c > 0 ? c * 0.1 * v : c * 0.036 * v); }, 14, 1, { wrap: true, outside: () => V(0, -1, 0) }));
+    boot.push(limb(BOOT, toe, { outside: axis }, 20, 26));
+    boot.push(sheet((u, v) => { const a = u * TAU, c = Math.cos(a); return toe(Math.sin(a) * 0.031 * v, 0.001, c > 0 ? c * 0.1 * v : c * 0.036 * v); }, 14, 1, { wrap: true, outside: () => V(0, -1, 0) }));
     const ring = (y, k, dy = () => 0) => Array.from({ length: 18 }, (_, i) => { const a = i / 18 * TAU, c = Math.cos(a), yy = y + dy(a), [w, f, b] = readTable(BOOT, yy);
       return toe(Math.sin(a) * w * k, yy, c > 0 ? c * f * k : c * b * k); });
-    L.push(tube(ring(0.013, 1.0), 0.0045, { pal: 'gold', closed: true, seg: 36, sides: 5, out: V(0, 1, 0.01), ink: 0.7 }));
-    L.push(tube(ring(0.222, 1.03, (a) => 0.012 * Math.cos(a) - 0.004), 0.0048, { pal: 'gold', closed: true, seg: 36, sides: 5, out: V(0, 1, 0.01), ink: 0.7 }));
-    L.push(tube(ring(0.098, 1.08), 0.0048, { pal: 'green', closed: true, seg: 30, sides: 6, out: V(0, 1, 0.01), ink: 0.7 }));
-    L.push(ball(at(0, 0.098, 0.040), 0.007, 0.009, 0.005, { pal: 'gold', ink: 0.7 }, 8));
+    boot.push(tube(ring(0.013, 1.0), 0.0045, { pal: 'gold', closed: true, seg: 36, sides: 5, out: V(0, 1, 0.01), ink: 0.7 }));
+    boot.push(tube(ring(0.222, 1.03, (a) => 0.012 * Math.cos(a) - 0.004), 0.0048, { pal: 'gold', closed: true, seg: 36, sides: 5, out: V(0, 1, 0.01), ink: 0.7 }));
+    boot.push(tube(ring(0.098, 1.08), 0.0048, { pal: 'green', closed: true, seg: 30, sides: 6, out: V(0, 1, 0.01), ink: 0.7 }));
+    boot.push(ball(at(0, 0.098, 0.040), 0.007, 0.009, 0.005, { pal: 'gold', ink: 0.7 }, 8));
+    L.push(...boot.map((g) => rig(g, legBones(s))));
   }
   return L;
 }
@@ -342,21 +365,58 @@ export const CHARACTER_STEPS = [
   { title: '髪の房を植える', file: 'character.js', code: 'Math.pow(1 - Math.pow(t, o.sharp ?? 3), 0.8)', note: '髪は1本ずつではなく「房」で作ります。曲線にそって平たい管をのばし、この式で先を細くとがらせます。約50の房を重ねています。' },
   { title: '色を塗り、顔を描く', file: 'face.js', code: 'c.scale(s * EYE.size, EYE.size);', note: '顔は1枚の絵を正面から映しています。s を1と-1に変えて同じ目を2回描くと、鏡に映したように左右がぴったりそろいます。' },
   { title: '光と輪郭線で仕上げる', file: 'character.js', code: 'paint = mix(shadeCol, paint, light);', note: '日かげを黒くせず、肌は桃色、白い布は薄紫という「別の色」に変えます。最後に細い輪郭線を足すと、アニメの絵のように見えてきます。' },
+  { title: '歩かせる', file: 'character.js', code: 'phase += speed * dt / stride;', note: '時間ではなく「進んだ距離」で足の動きを進めます。地面に着いた足は体と同じ速さで後ろへ動くので、足がすべっているように見えません。' },
 ];
 
 /* ───────── 組み立て ───────── */
 export function createCharacter({ blinkSeed = 3 } = {}) {
-  const uStep = { value: 5 }, uBreath = { value: 0 }, uniforms = { uStep, uBreath };
-  const MOVE = /* glsl */ `
+  const uStep = { value: 5 }, uBreath = { value: 0 };
+  const list = (n, make) => ({ value: Array.from({ length: n }, make) });
+  /* 歩くための値。毎コマここだけを書きかえ、頂点を動かす計算は GPU にまかせる */
+  const uLeg = list(8, () => new THREE.Matrix4());                      // 右 [もも,すね,足,つま先]、左 [同じ] の動き
+  const uHip = list(2, () => V()), uKnee = list(2, () => V());          // スカートが足をよけるための、足のつけ根とひざ
+  const uDrag = { value: V() }, uTwist = { value: 0 }, uPush = { value: 0 };   // 風に引かれる向き・胴のひねり・スカートを押す強さ
+  const uniforms = { uStep, uBreath, uLeg, uHip, uKnee, uDrag, uTwist, uPush };
+  const DECL = 'uniform float uBreath, uTwist, uPush; uniform mat4 uLeg[8]; uniform vec3 uHip[2], uKnee[2], uDrag; attribute vec3 aMove; attribute vec4 aLeg;';
+  const move = (turnNormal = '') => /* glsl */ `
     transformed.y += uBreath * aMove.y;
     float ph_ = position.y * 5.0 + position.z * 3.0;
     transformed.x += aMove.x * uWind * (0.5 * sin(uTime * 1.5 + ph_) + 0.35 * sin(uTime * 0.7 + position.x * 4.0));
-    transformed.z += aMove.x * uWind * 0.45 * cos(uTime * 1.2 + ph_ + position.x * 6.0);`;
+    transformed.z += aMove.x * uWind * 0.45 * cos(uTime * 1.2 + ph_ + position.x * 6.0);
+    if (aLeg.w > 5.5) {                                    // 胴: 腰から上を少しひねる
+      float a_ = uTwist * smoothstep(0.95, 1.18, position.y);
+      transformed.xz = vec2(transformed.x * cos(a_) + transformed.z * sin(a_), transformed.z * cos(a_) - transformed.x * sin(a_));
+    } else if (aLeg.w > 4.5) {                             // 髪: 後ろへなびく。胸の前の房は、体にめりこむので少しだけ
+      float free_ = 1.0 - smoothstep(-0.04, 0.05, position.z);
+      transformed += uDrag * aMove.x * mix(0.10, 1.0, free_);
+      free_ *= uPush * smoothstep(-0.04, -0.20, position.y); transformed.x *= 1.0 - 0.20 * free_; transformed.z -= 0.050 * free_;   // 歩くときは腕のじゃまにならないよう後ろへまとめる
+    } else if (aLeg.w > 3.5) {                             // 背中の長い帯
+      transformed += uDrag * aMove.x;
+    } else if (aLeg.w > 2.5) {                             // スカート: なびかせてから、足より内側へ来た布を外へ押し出す
+      vec3 pull_ = uDrag * aMove.x * 0.7; transformed += pull_;
+      vec2 dir_ = normalize(transformed.xz); float need_ = 0.0;
+      for (int i = 0; i < 2; i++) {
+        vec3 h_ = uHip[i], k_ = uKnee[i]; float fall_ = max(h_.y - k_.y, 0.05);
+        vec2 leg_ = mix(h_.xz, k_.xz, clamp((h_.y - transformed.y) / fall_, 0.0, 1.0));     // この高さでの、ももの中心
+        float wide_ = 0.062 * min(1.7, sqrt(1.0 + dot(k_.xz - h_.xz, k_.xz - h_.xz) / (fall_ * fall_)));
+        need_ = max(need_, dot(dir_, leg_) + wide_);
+      }
+      float over_ = need_ - aLeg.x - dot(dir_, pull_.xz);
+      over_ = 0.5 * (over_ + sqrt(over_ * over_ + 0.0009)) * uPush * smoothstep(0.90, 0.70, position.y);   // 角が立たないよう丸くつなぐ
+      transformed.xz += mix(dir_ * over_, vec2(0.0, over_ * 1.04), aLeg.y);                // 正面のリボンは真っすぐ前へ（横に広げない）
+      transformed.y += over_ * 0.22;
+    } else if (aLeg.w > 0.5) {                             // 足: 4本の骨の動きを、割合どおりに混ぜる
+      int b_ = aLeg.w > 1.5 ? 4 : 0;
+      mat4 bone_ = uLeg[b_] * aLeg.x + uLeg[b_ + 1] * aLeg.y + uLeg[b_ + 2] * aLeg.z + uLeg[b_ + 3] * (1.0 - aLeg.x - aLeg.y - aLeg.z);
+      transformed = (bone_ * vec4(transformed, 1.0)).xyz;
+      ${turnNormal}
+    }`;
+  const MOVE = move();
   // 体・服・髪・杖は、この1つの材質で全部描く。色は頂点が持っている
   const cloth = toon({
     vertexColors: true, side: THREE.DoubleSide, soft: [0.15, 0.25], uniforms,
-    vertPars: 'uniform float uBreath; attribute vec3 aShade, aMove; attribute vec4 aKind; varying vec3 vShade; varying vec4 vKind;',
-    vertMove: `${MOVE}\nvShade = aShade; vKind = aKind;`,
+    vertPars: DECL + 'attribute vec3 aShade; attribute vec4 aKind; varying vec3 vShade; varying vec4 vKind;',
+    vertMove: `${move('objectNormal = normalize(mat3(bone_) * objectNormal); transformedNormal = normalMatrix * objectNormal; vNormal = normalize(transformedNormal);')}\nvShade = aShade; vKind = aKind;`,
     fragPars: 'uniform float uStep; varying vec3 vShade; varying vec4 vKind;',
     paint: /* glsl */ `
       light = smoothstep(0.3, 0.7, light);
@@ -391,39 +451,49 @@ export function createCharacter({ blinkSeed = 3 } = {}) {
       else { if (uStep < 4.5) light = 1.0; paint *= mix(${hex('#f2c4b8')}, mix(vec3(1.0), 1.0 / uSunTint, 0.65), light); light = 1.0; }`,
   });
 
+  /** 影を描くときも同じ動きをさせる（これがないと、影だけ立ったままになる） */
+  const shade = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  shade.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, AIR, uniforms);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uTime, uWind; ${DECL}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${MOVE}`);
+  };
+  shade.customProgramCacheKey = () => 'chara-shadow';
+
   /** 部品リストを1つの形にまとめる。体→服→髪の順に並べ、途中の手順では後ろを描かない */
   const meshes = [];
-  const build = (parts, { shadow = true, receive = true, ink = 0.0030, move = null } = {}) => {
+  const build = (parts, { shadow = true, receive = true, ink = 0.0030, at = null, bone = 0 } = {}) => {
+    for (const g of parts) if (!g.attributes.aLeg) rig(g, () => [0, 0, 0, bone]);
     parts.sort((a, b) => a.attributes.aKind.getW(0) - b.attributes.aKind.getW(0));
     const cut = [0, 0, 0, 0];
     for (const g of parts) for (let k = g.attributes.aKind.getW(0); k < 4; k++) cut[k] += g.index.count;
     const geo = mergeGeometries(parts); parts.forEach((g) => g.dispose());
-    if (move) geo.translate(-move.x, -move.y, -move.z);
+    if (at) geo.translate(-at.x, -at.y, -at.z);
     const mesh = new THREE.Mesh(geo, cloth);
-    mesh.castShadow = shadow; mesh.receiveShadow = receive;
+    mesh.castShadow = shadow; mesh.receiveShadow = receive; mesh.customDepthMaterial = shade;
     // 輪郭線: air.js の線に「揺れ」「太さの強弱」「場所ごとの色」を足す
     const line = outline(mesh, 0.001), base = line.material.onBeforeCompile;
     line.material.onBeforeCompile = (sh, r) => {
       base(sh, r); Object.assign(sh.uniforms, AIR, uniforms);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uBreath, uTime, uWind; attribute vec3 aMove, aShade; varying vec3 vInk;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime, uWind; ' + DECL + ' attribute vec3 aShade; varying vec3 vInk;')
         .replace(/vec3 transformed = [^;]*;/, `vec3 transformed = position + normalize(normal) * ${ink.toFixed(4)} * aMove.z;\n${MOVE}\nvInk = aShade; if (aMove.z < 0.001) transformed = vec3(0.0);   // 太さ0 = 線を描かない`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vInk;')
         .replace('#include <color_fragment>', `diffuseColor.rgb = mix(vInk * vInk * 0.45, ${hex('#3d2c48')}, 0.45);`);
     };
     line.material.customProgramCacheKey = () => `chara-ink${ink}`;
-    meshes.push({ mesh, line, cut });
+    mesh.userData.bones = uLeg.value; meshes.push({ mesh, line, cut });
     return mesh;
   };
 
   const group = new THREE.Group(), model = new THREE.Group(); group.name = 'character'; group.add(model);
-  const body = build([...bodyParts(), ...outfitParts(), ...skirtParts()]); model.add(body);
+  const body = build([...bodyParts(), ...outfitParts(), ...skirtParts()], { bone: 6 }); model.add(body);
 
   // 頭: 首を軸に少しかしげる
   const head = new THREE.Group(); head.position.copy(NECK); model.add(head);
   const face = new THREE.Mesh(headGeometry(), faceMat); face.position.copy(HEAD).sub(NECK); face.castShadow = true;   // receiveShadow は付けない
   const faceLine = outline(face, 0.0028, '#8a5560');
-  const hair = build(hairParts(), { receive: false, move: NECK }); head.add(face, hair);
+  const hair = build(hairParts(), { receive: false, at: NECK, bone: 5 }); head.add(face, hair);
 
   // 腕と杖
   const arms = [-1, 1].map((s) => {
@@ -461,28 +531,167 @@ export function createCharacter({ blinkSeed = 3 } = {}) {
     obj.position.copy(a); obj.quaternion.setFromRotationMatrix(M.makeBasis(X, Y, Z));
   };
   /** 肩と手首の位置から、ひじの位置を三角形の計算（余弦定理）で求める */
-  const reach = (arm, wrist, hint) => {
-    const S = V(arm.s * SHOULDER, SHOULDER_Y + uBreath.value, -0.008), d = wrist.clone().sub(S), len = Math.min(d.length(), UPPER + FORE - 0.002);
+  const UP = V(0, 1, 0);
+  const reach = (arm, wrist, hint, up = V(arm.s * 0.25, 1, 0.15)) => {
+    const S = V(arm.s * SHOULDER, SHOULDER_Y + uBreath.value, -0.008).applyAxisAngle(UP, uTwist.value), d = wrist.clone().sub(S), len = Math.min(d.length(), UPPER + FORE - 0.002);
     d.normalize();
     const along = (UPPER ** 2 - FORE ** 2 + len ** 2) / (2 * len), high = Math.sqrt(Math.max(0, UPPER ** 2 - along ** 2));
     const side = hint.clone().addScaledVector(d, -hint.dot(d)).normalize();
     const E = S.clone().addScaledVector(d, along).addScaledVector(side, high);
-    aim(arm.upper, S, E, V(0, 0, 1)); aim(arm.fore, E, S.clone().addScaledVector(d, len), V(arm.s * 0.25, 1, 0.15));
+    aim(arm.upper, S, E, V(0, 0, 1)); aim(arm.fore, E, S.clone().addScaledVector(d, len), up);
   };
 
+  /* ── 歩く・走る ── */
+  // 速さごとの歩き方の表 [速さ m/s, 1周期（左右1歩ずつ）で進む m, 足が地面に着いている割合]。走ると着く時間が短くなり、体が宙に浮く
+  const GAIT = [[0, 0.56, 0.68], [0.8, 0.84, 0.64], [1.7, 1.20, 0.60], [2.7, 1.62, 0.45], [3.8, 2.10, 0.34]];
+  const frac = (x) => x - Math.floor(x), ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+  let wish = 0, demo = false, soft = 0, phase = 0, going = false;       // soft = ゆっくり追いかける速さ（姿勢用）
+  let m = 0, r = 0, bob = 0, side = 0, swing = 0, wave = 0, drop = 0;                       // m: 0 立つ 1 歩く / r: 0 歩く 1 走る / swing: 左足が前なら +
+  const pull = V(), goal = V();
+  const feet = [-1, 1].map((s, i) => {
+    const hip = hipAt(s), knee = kneeAt(s), rest = soleAt(s), ankle = V(rest.x, ANKLE_Y, rest.z);
+    const f = { s, i, rest, hip, thigh: hip.distanceTo(knee), shin: knee.distanceTo(ankle), at: rest.clone(), yaw: s * TURN, pitch: 0, toe: 0,
+      down: true, u: 0, liftAt: 0, from: rest.clone(), fromYaw: 0, fromPitch: 0, back: [] };
+    // 立ち姿の骨の向きを逆算しておく。「今の向き × 立ち姿の逆」= 頂点をどれだけ動かすか
+    f.back = [boneAt(new THREE.Matrix4(), hip, knee).invert(), boneAt(new THREE.Matrix4(), knee, ankle).invert(), new THREE.Matrix4().makeRotationY(s * TURN).setPosition(rest).invert()];
+    return f;
+  });
+  /** a から b へのびる骨の、位置と向き。横向きの軸を先に決めると、ももが水平になっても裏返らない */
+  function boneAt(out, a, b) {
+    Y.copy(a).sub(b).normalize(); X.set(1, 0, 0).addScaledVector(Y, -Y.x).normalize(); Z.crossVectors(X, Y);
+    return out.makeBasis(X, Y, Z).setPosition(a);
+  }
+  const liftOff = (f, at) => { f.down = false; f.u = 0; f.liftAt = at; f.from.copy(f.at); f.fromYaw = f.yaw; f.fromPitch = f.pitch; };
+
+  /** 足の裏を dt 秒ぶん動かす。speed = 今の速さ */
+  function stepFeet(speed, dt) {
+    const mix = readTable(GAIT, soft), duty = mix[1], stride = Math.max(mix[0], readTable(GAIT, speed)[0] * 0.6);
+    const front = stride * duty * lerp(0.44, 0.40, r);                  // 足を着く場所（体からどれだけ前か）
+    if (speed > 0.02) {
+      if (!going) {                                                     // 歩き始め: 浮いている足か、後ろの足から出す
+        going = true;
+        const [a, b] = feet, first = a.down !== b.down ? (a.down ? b : a) : a.at.z < b.at.z - 0.01 ? a : b;
+        phase = duty + 1e-4 + (first.s < 0 ? 0.5 : 0);
+        for (const f of feet) if (!f.down) liftOff(f, frac(phase + (f.s < 0 ? 0.5 : 0)));
+      }
+      const was = phase;
+      phase += speed * dt / stride;                                     // 時間ではなく「進んだ距離」で進める
+      for (const f of feet) {
+        const shift = f.s < 0 ? 0.5 : 0, p = frac(phase + shift), landed = Math.floor(phase + shift) > Math.floor(was + shift);
+        if (f.down) {
+          f.at.z -= speed * dt;                                         // 着いている足は、体と同じ速さで後ろへ = 地面では動かない
+          const q = p / duty;
+          if (p >= duty && !landed) liftOff(f, p);
+          else f.pitch = f.fromPitch * (1 - smoothstep(0, 0.22, q)) + lerp(0.80, 0.90, r) * m * smoothstep(0.48, 1, q);   // かかと → 足裏 → つま先
+        } else if (landed) {
+          f.down = true; f.at.set(f.s * lerp(0.062, 0.036, m), 0, front - p * stride); f.yaw = f.s * lerp(TURN, 0.05, m); f.fromPitch = f.pitch;
+        } else {
+          const u = f.u = Math.min(1, (p - f.liftAt) / (1 - f.liftAt)), u2 = u * u, u3 = u2 * u, slide = -stride * (1 - f.liftAt) * 0.6;
+          // 前後はエルミート曲線: 出発も着地も、地面と同じ速さで後ろへ動きながら → つながりがなめらか
+          f.at.z = (2 * u3 - 3 * u2 + 1) * f.from.z + (u3 - 2 * u2 + u) * slide + (3 * u2 - 2 * u3) * front + (u3 - u2) * slide;
+          f.at.x = lerp(f.from.x, f.s * lerp(0.062, 0.036, m), smoothstep(0, 1, u));
+          f.at.y = f.from.y * (1 - u) ** 2 + lerp(0.032, 0.125, r) * m * Math.sin(Math.PI * u);
+          f.yaw = lerp(f.fromYaw, f.s * lerp(TURN, 0.05, m), smoothstep(0, 1, u));
+          f.pitch = lerp(lerp(f.fromPitch, lerp(0.95, 1.55, r) * m, smoothstep(0, 0.35, u)), -lerp(0.30, 0.10, r) * m, smoothstep(0.30, 0.95, u));
+        }
+      }
+    } else {                                                            // 止まる: 片足ずつ、小さく踏んで立ち姿へ戻す
+      if (going) { going = false; for (const f of feet) if (!f.down) liftOff(f, 0); }
+      const busy = feet.some((f) => !f.down);
+      for (const f of feet) {
+        const off = f.at.distanceTo(f.rest);
+        if (f.down) { if (!busy && feet.every((g) => g.down) && (off > 0.003 || Math.abs(f.pitch) > 0.01)) liftOff(f, 0); if (f.down) continue; }
+        const u = f.u = Math.min(1, f.u + dt / 0.24), e = smoothstep(0, 1, u);
+        f.at.lerpVectors(f.from, f.rest, e); f.at.y = f.from.y * (1 - e) + 0.03 * Math.min(1, f.from.distanceTo(f.rest) / 0.15) * Math.sin(Math.PI * u);
+        f.yaw = lerp(f.fromYaw, f.s * TURN, e); f.pitch = f.fromPitch * (1 - e);
+        if (u >= 1) { f.down = true; f.at.copy(f.rest); f.pitch = f.fromPitch = 0; }
+      }
+    }
+    // 着いている間、つま先は地面にぺたんと残る。浮いたら足といっしょに向く
+    for (const f of feet) f.toe = f.pitch < 0 ? f.pitch : f.down ? 0 : f.pitch * smoothstep(0, 0.3, f.u);
+  }
+
+  const inv = new THREE.Matrix4(), foot = new THREE.Matrix4(), toe = new THREE.Matrix4(), T = new THREE.Matrix4(), RX = new THREE.Matrix4();
+  const hipW = V(), ankle = V(), kneeP = V(), dirP = V(), bend = V();
+  /** 足の裏の位置と傾き → 足の行列。かかと（または指のつけ根）を中心に回す */
+  const footMatrix = (out, f, pitch, pivot) => out.makeRotationY(f.yaw).setPosition(f.at)
+    .multiply(T.makeTranslation(0, 0, pivot)).multiply(RX.makeRotationX(pitch)).multiply(T.makeTranslation(0, 0, -pivot));
+
+  function moveBody(dt) {
+    const speed = demo ? 1.7 : wish;
+    // コマ落ちしても足がとばないよう、細かく分けて進める
+    const parts = Math.max(1, Math.ceil(dt * 60 - 0.01));
+    for (let i = 0; i < parts; i++) {
+      soft += (speed - soft) * ease(8, dt / parts); if (speed === 0 && soft < 0.002) soft = 0;
+      m = smoothstep(0.02, 1.0, soft); r = smoothstep(1.9, 3.6, soft);
+      stepFeet(speed, dt / parts);
+    }
+    const [R_, L_] = feet, duty = readTable(GAIT, soft)[1];
+    swing = clamp((L_.at.z - R_.at.z) / lerp(0.62, 0.72, r), -1.1, 1.1);
+    // 腰の上下: 歩くと片足で立ったとき一番高く、走ると宙にいるとき一番高い
+    const beat = Math.cos(4 * Math.PI * (phase - duty / 2)), was = bob;
+    side += (0.013 * m * (1 - 0.6 * r) * Math.cos(TAU * (phase - duty / 2)) - side) * ease(16, dt);
+    wave += (m * lerp(-0.028 + 0.014 * beat, -0.050 - 0.026 * beat, r) - wave) * ease(28, dt);
+    drop *= 1 - ease(13, dt); bob = wave + drop;                        // drop = 足が届くように追加で腰を下げる量。ゆっくり戻す
+    // 上半身ごと、腰を中心に少し前へかたむける
+    const lean = lerp(0.035 * m, 0.17, r); model.rotation.set(lean, 0, -side * 1.2);
+    const place = () => { model.position.set(side, HIP_Y + bob, 0).sub(hipW.set(0, HIP_Y, 0).applyEuler(model.rotation)); model.updateMatrix(); };
+    place();
+    let low = 0;
+    for (const f of feet) {
+      footMatrix(foot, f, f.pitch, f.pitch < 0 ? HEEL : BALL); f.ankle ??= V(); f.ankle.set(0, ANKLE_Y, 0).applyMatrix4(foot);
+      // 着いている足に届く高さまで、腰を下げる。もうすぐ着く足の分も、少しずつ下げ始めて急に沈まないようにする
+      const slack = f.down ? 0 : 0.16 * (1 - smoothstep(0.35, 1, f.u));
+      hipW.copy(f.hip).applyMatrix4(model.matrix); const reachMax = (f.thigh + f.shin) * 0.9985;
+      low = Math.min(low, f.ankle.y + Math.sqrt(Math.max(0, reachMax ** 2 - (hipW.x - f.ankle.x) ** 2 - (hipW.z - f.ankle.z) ** 2)) - hipW.y + slack);
+    }
+    if (low < 0) { low = Math.max(low, -0.14); drop += low; bob += low; place(); }
+    inv.copy(model.matrix).invert();
+    for (const f of feet) {
+      const b = f.i * 4, max = (f.thigh + f.shin) * 0.9985;
+      footMatrix(foot, f, f.pitch, f.pitch < 0 ? HEEL : BALL); footMatrix(toe, f, f.toe, f.pitch < 0 ? HEEL : BALL);
+      foot.premultiply(inv); toe.premultiply(inv);
+      ankle.set(0, ANKLE_Y, 0).applyMatrix4(foot);
+      dirP.copy(ankle).sub(f.hip); let len = dirP.length(); dirP.divideScalar(len);
+      if (len > max) { T.makeTranslation(dirP.x * (max - len), dirP.y * (max - len), dirP.z * (max - len)); foot.premultiply(T); toe.premultiply(T); ankle.addScaledVector(dirP, max - len); len = max; }
+      // ひざ: 腕と同じ三角形の計算。いつも前へ曲げる
+      const along = (f.thigh ** 2 - f.shin ** 2 + len ** 2) / (2 * len), high = Math.sqrt(Math.max(0, f.thigh ** 2 - along ** 2));
+      bend.set(0, 0, 1).addScaledVector(dirP, -dirP.z).normalize();
+      kneeP.copy(f.hip).addScaledVector(dirP, along).addScaledVector(bend, high);
+      boneAt(uLeg.value[b], f.hip, kneeP).multiply(f.back[0]); boneAt(uLeg.value[b + 1], kneeP, ankle).multiply(f.back[1]);
+      uLeg.value[b + 2].multiplyMatrices(foot, f.back[2]); uLeg.value[b + 3].multiplyMatrices(toe, f.back[2]);
+      uHip.value[f.i].copy(f.hip); uKnee.value[f.i].copy(kneeP);
+    }
+    uPush.value = m; uTwist.value = m * lerp(0.10, 0.15, r) * swing;
+    // 髪と布は「ばね」で引く。体より少し遅れてついてくるので、止まったときも自然にゆれもどる
+    const rise = dt > 0 ? (bob - was) / dt : 0; goal.set(-1.0 * m * swing, 0.35 * soft - clamp(rise, -0.6, 0.6) * 5.0, -1.75 * soft);
+    const n = Math.min(12, Math.ceil(dt * 90)), h = n ? Math.min(dt, 0.13) / n : 0;
+    for (let i = 0; i < n; i++) { pull.addScaledVector(bend.copy(goal).sub(uDrag.value).multiplyScalar(70).addScaledVector(pull, -10), h); uDrag.value.addScaledVector(pull, h); }
+  }
+
   let clock = 0, castAt = -99, blinkAt = 2.2, blinkFrame = 0; const R = seeded(blinkSeed);
+  const grip = V(), carry = V(), turn = new THREE.Euler();
   function pose(t) {
     uBreath.value = 0.0032 * Math.sin(t * 1.7);
     const c = t - castAt, k = smoothstep(0, 0.45, c) * (1 - smoothstep(2.0, 2.7, c));       // 0 = ふだん、1 = 杖をかかげた姿
     const over = Math.sin(Math.min(1, Math.max(0, c) / 0.6) * Math.PI) * 0.03 * (c < 0.6 ? 1 : 0);
+    // 杖: 歩くときは少し持ち上げて前へかたむける。にぎる点を決め、そこから杖の位置を逆算する
+    const go = m * (1 - k), step = Math.cos(2 * TAU * phase);
+    staff.rotation.set(lerp(0.10 * k, lerp(0.13, 0.30, r) + 0.02 * step, go), 0.25, lerp(lerp(0.015, 0.03, k), 0.05, go));
     staff.position.set(lerp(-0.385, -0.330, k), k * 0.235 + over + uBreath.value * 0.3 * k, lerp(0.130, 0.175, k));
-    staff.rotation.set(lerp(0.0, 0.10, k), 0.25, lerp(0.015, 0.03, k));
-    staff.updateMatrix();
+    grip.set(0, GRIP, 0).applyEuler(turn.set(0.10 * k, 0.25, lerp(0.015, 0.03, k))).add(staff.position);
+    grip.lerp(carry.set(lerp(-0.345, -0.310, r), lerp(1.045, 1.075, r) + 0.008 * step, lerp(0.135, 0.150, r) + lerp(0.030, 0.050, r) * swing), go);
+    staff.position.copy(grip).sub(carry.set(0, GRIP, 0).applyEuler(staff.rotation)); staff.updateMatrix();
+    const end = grip.copy(staff.position).applyMatrix4(model.matrix).y, floor = 0.035 * m;   // 杖の下端が地面にもぐらないように
+    if (m > 0 && end < floor) { staff.position.y += floor - end; staff.updateMatrix(); }
     reach(arms[0], WRIST.clone().applyMatrix4(staff.matrix), V(-0.55, -0.8, -0.45));
-    const calm = Math.sin(t * 0.9) * 0.006;
-    reach(arms[1], V(lerp(0.330, 0.400, k), lerp(0.985, 1.17, k) + calm, lerp(0.150, 0.13, k)), V(0.45, -1, -0.5));
+    // 左腕: 左足と逆に振る。走るときはひじを曲げる
+    const calm = Math.sin(t * 0.9) * 0.006, w = V(lerp(0.330, 0.400, k), lerp(0.985, 1.17, k) + calm, lerp(0.150, 0.13, k));
+    w.lerp(V(lerp(0.265, 0.235, r), lerp(0.905, 1.010, r) + lerp(0.015, 0.075, r) * -swing, lerp(0.070, 0.085, r) - lerp(0.130, 0.170, r) * swing), go);
+    reach(arms[1], w, V(0.45 + 0.35 * go, -1 + 0.4 * go, -0.5 - 0.2 * go), V(0.25, 1 - 0.4 * go, 0.15 + 0.65 * go));
     head.position.y = NECK.y + uBreath.value;
-    head.rotation.set(0.02 - 0.09 * k + 0.010 * Math.sin(t * 0.8), -0.05 * k + 0.02 * Math.sin(t * 0.47), 0.030 + 0.012 * Math.sin(t * 0.6));
+    head.rotation.set(0.02 - 0.09 * k + 0.010 * Math.sin(t * 0.8) - model.rotation.x * 0.75, -0.05 * k + 0.02 * Math.sin(t * 0.47), 0.030 + 0.012 * Math.sin(t * 0.6) - model.rotation.z);
+    bodyGem.rotation.y = uTwist.value;
     gem.position.y = 0.006 * Math.sin(t * 1.8); gem.rotation.y = t * 0.6;
     glow.scale.setScalar(0.42 + 0.03 * Math.sin(t * 2.3) + 0.35 * k); glow.material.opacity = 0.75 + 0.25 * k;
   }
@@ -512,7 +721,7 @@ export function createCharacter({ blinkSeed = 3 } = {}) {
   };
 
   function setStep(i) {
-    i = Math.min(5, Math.max(0, i)); uStep.value = i;
+    i = Math.min(6, Math.max(0, i)); demo = i === 6; i = Math.min(5, i); uStep.value = i;   // 6 = 完成の姿で足ぶみ
     if (i === 0) skeleton();
     if (bones) bones.visible = i === 0;
     model.visible = i > 0;
@@ -522,14 +731,22 @@ export function createCharacter({ blinkSeed = 3 } = {}) {
     gem.visible = staffGem.visible = bodyGem.visible = i >= 4; glow.visible = i === 5;
   }
 
-  function update(t) {
-    clock = t;
+  /** t = 時刻（秒）、dt = 前のコマからの秒数（なければ t の差から求める） */
+  function update(t, dt) {
+    if (!(dt > 0)) dt = Math.max(0, t - clock);
+    dt = Math.min(dt, 0.25); clock = t;
+    moveBody(dt);
     pose(t);
     if (t > blinkAt + 0.20) { blinkAt = t + 2 + R() * 3.5; }
     const b = t - blinkAt, frame = b < 0 ? 0 : b < 0.05 ? 1 : b < 0.13 ? 2 : b < 0.19 ? 1 : 0;   // 半分 → 閉じる → 半分 → 開く
     if (frame !== blinkFrame) { blinkFrame = frame; faceMat.map = faces[frame]; }
   }
 
-  setStep(5); pose(0);
-  return { group, steps: CHARACTER_STEPS, setStep, update, staffTip: tip, cast() { castAt = clock; } };
+  setStep(5); moveBody(0); pose(0);
+  return {
+    group, steps: CHARACTER_STEPS, setStep, update, staffTip: tip, feet, body,
+    cast() { castAt = clock; },
+    /** 地面を進む速さ（m/s）。0 = 立つ、1.7 = 歩く、3.8 = 走る。毎コマ update の前に呼ぶ */
+    walk(speed = 0) { wish = Math.max(0, speed) || 0; },
+  };
 }
