@@ -37,6 +37,10 @@
 </div>
 
 <nav id="parts" aria-label="見るもの" hidden></nav>
-<script type="module" src="src/main.js"></script>
+<script type="module" src="src/main.js" onerror="lost()"></script>
+<script>
+// 部品集(Three.js)が読みこめなかったときに、待ち画面のまま止まらないようにする
+function lost() { if (window.ready) return; document.querySelector('#loading p').textContent = '読みこめませんでした'; document.getElementById('what').textContent = 'インターネットの接続を確かめて、開き直してください。'; }
+</script>
 </body>
 </html>

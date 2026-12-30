@@ -110,8 +110,9 @@ function createSparks(data, u) {
         vec2 q = position.xy * vec2(flip, 1.0);
         float size = aLook.y * smoothstep(0.0, 0.10, k) * (1.0 - 0.55 * smoothstep(0.55, 1.0, k));
         size *= 1.0 + (1.0 - leaf) * 0.22 * sin(age * 17.0 + aLook.w * 40.0);                // 星のまたたき
+        size = min(size, -view.z * 0.05);                                                    // カメラの目の前で巨大にならないようにする
         view.xy += mat2(c, s, -s, c) * q * (on ? size : 0.0);
-        vUv = position.xy; vInfo = vec4(smoothstep(1.0, 0.62, k), leaf, aLook.z, uGray);
+        vUv = position.xy; vInfo = vec4(smoothstep(1.0, 0.62, k) * smoothstep(0.8, 2.0, -view.z), leaf, aLook.z, uGray);
         gl_Position = projectionMatrix * view;
       }` }), 'sparks');
 }
@@ -130,7 +131,7 @@ function createTrails(data, u) {
         vec2 way = b.xy - a.xy; way /= max(length(way), 1e-4);
         a.xy += vec2(-way.y, way.x) * position.y * 0.045 * (0.35 + 0.65 * t);
         vUv = vec2(t, position.y * 2.0); vTint = aLook.z;
-        vPow = (age > 0.0 && k < 1.0) ? smoothstep(1.0, 0.55, k) * mix(1.0, 0.5, aGo.w) : 0.0;
+        vPow = (age > 0.0 && k < 1.0) ? smoothstep(1.0, 0.55, k) * mix(1.0, 0.5, aGo.w) * smoothstep(0.8, 2.6, -a.z) : 0.0;
         gl_Position = projectionMatrix * a;
       }`,
     fragment: /* glsl */ `varying vec2 vUv; varying float vPow, vTint;
@@ -363,7 +364,7 @@ export function createMagic({ seed = 7, motes = true, ground = null } = {}) {
     },
     update(t, dt) {
       if (uAge.value < LOOP) uAge.value += dt;
-      if (mode >= 3 && uAge.value >= (mode === 3 ? 2.8 : LOOP)) uAge.value = 0;     // 作り方の画面では繰り返す
+      if (mode >= 3 && uAge.value >= (mode === 3 ? 2.0 : LOOP)) uAge.value = 0;     // 作り方の画面では繰り返す
       show();
     },
   };

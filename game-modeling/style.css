@@ -18,7 +18,7 @@ button:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
 small { color: var(--soft); font-size: 14px; }
 
 /* 説明文の後ろを暗くして、どんな背景でも読めるようにする */
-.study::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, #1e1e1ef5 24%, #1e1e1e00 52%); }
+.study::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(90deg, #1e1e1ef5 36%, #1e1e1e00 56%); }
 
 #parts, #lesson, #acts, #loading { z-index: 1; }
 #parts { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: safe center; gap: 4px; padding: 8px 12px 12px;
@@ -44,14 +44,21 @@ small { color: var(--soft); font-size: 14px; }
 #dots button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #6d695f; transition: .2s; }
 #dots button[aria-current=step]::before { background: var(--mark); transform: scale(1.5); }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1000px) {
   .study::after { background: linear-gradient(0deg, #1e1e1ef5 36%, #1e1e1e00 54%); }
   #parts { justify-content: flex-start; }
   #acts { left: 12px; right: 12px; justify-content: center; }
-  #acts button { padding: 0 14px; font-size: 15px; }
+  #acts { flex-wrap: nowrap; gap: 6px; }
+  #acts button { padding: 0 clamp(10px, 3.6vw, 16px); font-size: clamp(14px, 3.8vw, 16px); white-space: nowrap; }
   #lesson { left: 0; right: 0; top: auto; bottom: 64px; width: auto; transform: none; padding: 0 20px; }
   #code { font-size: 14px; margin-bottom: 8px; }
   #title { font-size: 22px; }
   #note { margin: 4px 0 4px; font-size: 15px; line-height: 1.6; }
+}
+/* 横向きのスマホ: 高さが足りないので、説明文を小さくしてボタン列の上に置く */
+@media (max-height: 480px) { #acts { top: 12px; bottom: auto; justify-content: flex-end; } }
+@media (max-height: 480px) and (min-width: 761px) {
+  #lesson { top: auto; bottom: 62px; transform: none; left: 20px; }
+  #code { font-size: 14px; margin-bottom: 8px; } #title { font-size: 21px; } #note { font-size: 14px; margin: 4px 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

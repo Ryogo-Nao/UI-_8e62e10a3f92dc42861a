@@ -171,7 +171,7 @@ export function createGrass({ count = 11000, height = 0.42, rows = 3, area = gri
   });
   mesh.name = 'grass';
   const made = mesh.count;
-  return { group: mesh, setCount(n) { mesh.count = Math.min(made, n); }, update() {} };
+  return { group: mesh, full: made, setCount(n) { mesh.count = Math.min(made, n); }, update() {} };
 }
 
 // ───────── 3. 花 ─────────
@@ -233,12 +233,12 @@ function flowerGeometry(kind) {
         blue ? '#FFF3B8' : '#F6C22F', { sway: y * y, upward: 0.7 }));
     }
   } else if (kind === 'orange') {
-    // とがった葉が放射状に開く。根もとは濃い赤、先は明るい橙
+    // とがった葉が放射状に開く。根もとは緑、先は明るい橙
     for (let i = 0; i < 9; i++) {
       const a = i * 2.399, high = 1 - i * 0.075, out = 0.12 + i * 0.045, w = 0.055;
       const at = (d, side, y) => [Math.cos(a) * d - Math.sin(a) * side, y, Math.sin(a) * d + Math.cos(a) * side];
       const o = at(0.02, 0, 0), l = at(out * 0.5, w, high * 0.5), r = at(out * 0.5, -w, high * 0.5), e = at(out * 1.5, 0, high);
-      parts.push(dye(tris([o, l, r]), '#C9502A', { upward: 0.8 }), dye(tris([l, e, r]), i % 3 ? '#F0752E' : '#F79A3C', { upward: 0.8 }));
+      parts.push(dye(tris([o, l, r]), '#5C8A36', { upward: 0.8 }), dye(tris([l, e, r]), i % 3 ? '#F0752E' : '#F79A3C', { upward: 0.8 }));
     }
   } else {
     // きのこ3本。かさは半球をつぶした形で、ふちが光る

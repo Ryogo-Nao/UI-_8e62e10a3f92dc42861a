@@ -186,7 +186,7 @@ function buildWood(K, blobs, s, rnd, fine) {
   // 下のほうの外側にあるかたまりから順に、太い枝を1本ずつ向ける
   const outer = blobs.filter((b) => b !== top && Math.hypot(b[0], b[2]) > 0.3 * s).sort((a, b) => a[1] - b[1]);
   outer.forEach((b, i) => {
-    const main = i < K.limbs, start = new THREE.Vector3(), t0 = main ? forkT * lerp(0.82, 1.3, (i * 0.618) % 1) : forkT * 1.75;
+    const main = i < K.limbs, start = new THREE.Vector3(), t0 = main ? forkT * lerp(0.66, 1.15, (i * 0.618) % 1) : forkT * 1.75;
     if (!main && !fine) return;
     trunkPath(t0, start);
     const end = new THREE.Vector3(b[0], b[1] + b[4] * 0.25, b[2]), up = start.clone().lerp(end, 0.09), mid = start.clone().lerp(end, 0.52);
@@ -194,7 +194,9 @@ function buildWood(K, blobs, s, rnd, fine) {
     const curve = new THREE.CubicBezierCurve3(start, up, mid, end);
     const r0 = R * (main ? 0.56 : 0.26);
     const thin = (from, to, k) => Array.from({ length: k + 1 }, (_, j) => lerp(from, to, Math.pow(j / k, 0.75)));
-    parts.push(tube((t, o) => curve.getPoint(t, o), thin(r0, R * 0.05, fine ? 9 : 4), fine ? 9 : 5, dimAt));
+    const girth = thin(r0, R * 0.05, fine ? 9 : 4);
+    girth[0] *= 0.5; girth[1] *= 0.92;                        // 付け根を細くして幹の中に隠し、切り口が見えないようにする
+    parts.push(tube((t, o) => curve.getPoint(t, o), girth, fine ? 9 : 5, dimAt));
     if (!main || !fine) return;
     for (const sign of [-1, 1]) {                             // 枝の先を2本に分ける
       const from = curve.getPoint(lerp(0.45, 0.6, rnd())), a = Math.atan2(b[2], b[0]) + sign * lerp(0.2, 0.4, rnd());

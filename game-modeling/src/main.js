@@ -12,7 +12,10 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const breathe = () => new Promise((r) => setTimeout(r, 0));
 
 // ───────── 描く道具 ─────────
-const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
+function fail(why) { $('loading').firstElementChild.textContent = '3Dを表示できませんでした'; $('what').textContent = why; }
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true }); }
+catch (err) { fail('このブラウザでは3D表示（WebGL）が使えないようです。別のブラウザで開いてみてください。'); throw err; }
 let sharpness = Math.min(devicePixelRatio, phone ? 1.75 : 2);
 renderer.setPixelRatio(sharpness);
 renderer.shadowMap.enabled = true;
@@ -29,6 +32,7 @@ sun.position.add(new THREE.Vector3(0, 0, -1)); sun.target.position.set(0, 0, -1)
 world.add(sun, sun.target);
 const alive = [];           // 毎コマ update を呼ぶもの
 const growing = [];         // 組み立ての演出で、順番に大きくなるもの
+const lawns = [];           // 重いときに株の数を減らせる草
 let hero, spell;
 
 /** 地面の高さに合わせて置く。order は組み立ての順番（秒）。 */
@@ -46,6 +50,7 @@ const TREES = [  // [種類, x, z, 高さ, 葉の枚数, 種]
   ['tall', -3.6, -19, 7.0, 420, 7], ['oak', 1.6, -20, 6.6, 420, 8], ['tall', 4.8, -23, 6.6, 400, 9],
   ['gold', 11.5, -22, 5.6, 400, 10], ['oak', -19, -24, 8.0, 400, 11], ['young', 21, -24, 7.0, 400, 12],
   ['oak', -9, -29, 7.5, 350, 13], ['tall', 15.5, -34, 7.0, 320, 14], ['oak', 28, -36, 8.0, 320, 15],
+  ['oak', -9, 40, 8.0, 350, 16], ['tall', 4, 46, 7.5, 320, 17], ['young', 15, 41, 7.0, 320, 18],   // うしろ側（振り返ったとき用）
 ];
 const BUSHES = [ // [x, z, 大きさ]
   [-0.9, -3.2, 0.75], [-3.2, -3.5, 0.6], [-6.4, -4.6, 1.0], [-7.7, -5.2, 0.9], [-5.1, -5.6, 0.95], [-9.2, -5.0, 0.9], [-3.9, -6.4, 0.85],
@@ -60,11 +65,11 @@ const ROCKS = [  // [x, z, 半分の幅, 向き, 苔, 細かさ]
 ];
 
 /** 株を置く場所を決める。手前ほど密に。土・幹・岩・キャラの上は避ける(null)。 */
-function meadowArea(nearZ, farZ, bias) {
+function meadowArea(nearZ, farZ, bias, wide = 12) {
   const blocks = [...TREES.map(([, x, z]) => [x, z, 0.45]), ...ROCKS.map(([x, z, s]) => [x, z, s * 0.85])];
   return (rand) => {
     const z = nearZ - Math.pow(rand(), bias) * (nearZ - farZ);
-    const x = 0.8 + (rand() - 0.5) * (12 + (15 - z) * 1.25);
+    const x = 0.8 + (rand() - 0.5) * (wide + Math.max(0, 15 - z) * 1.25);
     if (soilAt(x, z) > 0.45) return null;
     return blocks.some(([bx, bz, r]) => (x - bx) ** 2 + (z - bz) ** 2 < r * r) ? null : { x, z };
   };
@@ -93,10 +98,11 @@ async function buildWorld(tell) {
     put(mod.rocks.createRock({ seed, size, moss, detail, tone: 'grey' }), x, z, { turn, sink: size * 0.06, order: 0.7 + i * 0.12 });
   }
   await breathe(); tell(0.72, '草と花');
-  const lawn = (part, order) => { world.add(part.group); alive.push(part); growing.push({ g: part.group, scale: 1, order, flat: true }); };
-  lawn(mod.grass.createGrass({ count: phone ? 9000 : 16000, height: 0.40, area: meadowArea(12.5, -14, 1.25), ground: heightAt, seed: 1 }), 0.2);
-  lawn(mod.grass.createGrass({ count: phone ? 3500 : 6000, height: 0.62, area: meadowArea(-8, -42, 1.1), ground: heightAt, seed: 2 }), 0.2);
-  for (const [kind, count, x, z, r] of [['daisy', 90, 0.8, -3.0, 1.7], ['daisy', 60, -6, -2.4, 2.2], ['blue', 60, -3.8, 1.2, 1.3], ['orange', 12, -1.3, -2.7, 0.7], ['daisy', 40, -2.6, 2.4, 1.2], ['daisy', 40, 9.5, -4, 1.6]])
+  const lawn = (part, order) => { if (part.setCount) lawns.push(part); world.add(part.group); alive.push(part); growing.push({ g: part.group, scale: 1, order, flat: true }); };
+  lawn(mod.grass.createGrass({ count: phone ? 6000 : 16000, height: 0.40, area: meadowArea(12.5, -14, 1.25), ground: heightAt, seed: 1 }), 0.2);
+  lawn(mod.grass.createGrass({ count: phone ? 2200 : 6000, height: 0.62, area: meadowArea(-8, -42, 1.1), ground: heightAt, seed: 2 }), 0.2);
+  lawn(mod.grass.createGrass({ count: phone ? 900 : 2600, height: 0.5, area: meadowArea(38, 12, 0.8, 30), ground: heightAt, seed: 3 }), 0.2);
+  for (const [kind, count, x, z, r] of [['daisy', 90, 0.8, -3.0, 1.7], ['daisy', 60, -6, -2.4, 2.2], ['blue', 60, -3.8, 1.2, 1.3], ['orange', 5, -0.7, -2.2, 0.8], ['daisy', 40, -2.6, 2.4, 1.2], ['daisy', 40, 9.5, -4, 1.6]])
     lawn(mod.grass.createFlowers({ count, kind, area: patch(x, z, r), ground: heightAt, seed: count + x }), 2.0);
   lawn(mod.rocks.createPebbles({ count: 70, area: soilOnly, ground: heightAt, seed: 4 }), 0.5);
   await breathe(); tell(0.85, 'キャラクター');
@@ -113,11 +119,11 @@ const PARTS = {  // cam/look: 見る位置と見る点。make: 初めて開い�
   meadow: { name: '全景', cam: [1.5, 2.5, 16.5], look: [0.7, 2.7, 0] },
   tree:   { name: '木', cam: [1, 5.2, 21], look: [0, 3.9, 0], make: () => mod.trees.createTree({ kind: 'oak', height: 8.5, leaves: 1500, seed: 1 }) },
   grass:  { name: '草', cam: [0, 1.7, 5.4], look: [0, 0.7, 0], cams: { 2: [1.6, 2.6, 4.9], 3: [0, 3.4, 6.6], 4: [-2, 3.2, 9.5] }, make: () => mod.grass.createGrassStudy() },
-  land:   { name: '地面', cam: [1, 9, 17], look: [0, -0.3, 0], make: () => ({ group: new THREE.Group(), steps: stage.steps, setStep: stage.setStep, update() {} }) },
+  land:   { name: '地面', cam: [1, 10.5, 20], look: [0, -0.3, 0], make: () => ({ group: new THREE.Group(), steps: stage.steps, setStep: stage.setStep, update() {} }) },
   rock:   { name: '岩', dark: 0.34, cam: [0.5, 2.7, 7.4], look: [0, 0.55, 0], make: () => mod.rocks.createRock({ seed: 1, size: 1.38, moss: 0.86 }) },
   hero:   { name: 'キャラ', dark: 0.34, cam: [0.5, 1.3, 4.6], look: [0, 0.88, 0], make: () => mod.character.createCharacter() },
-  magic:  { name: '魔法', dark: 0.34, cam: [0.5, 3, 12.5], look: [0, 1.7, 0], make: makeMagicStudy },
-  sky:    { name: '空', cam: [1, 2.2, 14], look: [0.6, 6.6, 0], bare: true, make: makeSkyStudy },
+  magic:  { name: '魔法', dark: 0.34, cam: [0.5, 3, 12.5], look: [0, 1.7, 0], cams: { 2: [0.5, 3.2, 17] }, make: makeMagicStudy },
+  sky:    { name: '空', cam: [1, 2.2, 14], look: [0.6, 4.9, 0], bare: true, make: makeSkyStudy },
 };
 /** 空だけだと下が抜けて見えるので、野原を一緒に置く */
 function makeSkyStudy() {
@@ -132,12 +138,14 @@ function makeMagicStudy() {
 }
 
 let charge = -1;   // 杖を上げてから魔法が出るまでの残り秒数
+/** 縦長の画面では、横がはみ出さないようにカメラを下げる倍率 */
+const pullBack = () => (camera.aspect < 1 ? lerp(1.75, 1, clamp((camera.aspect - 0.45) / 0.55)) : 1);
 let now = 'meadow', step = 0, near = false, flight = null, time = 0, assembling = -1;
 
 /** カメラを今の場所から目的地まで、なめらかに飛ばす */
 function fly(cam, look, seconds = 1.1) {
   const to = new THREE.Vector3(...cam), at = new THREE.Vector3(...look);
-  if (camera.aspect < 1) to.sub(at).multiplyScalar(lerp(1.75, 1, clamp((camera.aspect - 0.45) / 0.55))).add(at);  // 縦長の画面では少し下がる
+  to.sub(at).multiplyScalar(pullBack()).add(at);
   if (calm || !seconds) { camera.position.copy(to); controls.target.copy(at); flight = null; controls.update(); return; }
   flight = { from: camera.position.clone(), fromAt: controls.target.clone(), to, at, t: 0, seconds };
 }
@@ -163,7 +171,8 @@ function open(name, at) {
     go(at ?? 0, false);
   }
   AIR.uFog.value = study ? 0 : 0.0085;
-  controls.minDistance = study ? 1.6 : 2; controls.maxDistance = study ? 34 : 19;
+  controls.maxPolarAngle = Math.PI * (p.bare ? 0.64 : 0.497);       // 空だけは見上げられるようにする
+  aim();
   document.body.classList.toggle('study', study); $('lesson').hidden = !study; $('acts').hidden = study;
   document.querySelectorAll('#parts button').forEach((b) => { b.setAttribute('aria-current', b.dataset.p === name); if (b.dataset.p === name) b.scrollIntoView({ block: 'nearest', inline: 'center' }); });
   if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
@@ -179,20 +188,30 @@ function go(i, move = true) {
   if (move && p.cams) fly(...cameraFor(now));
 }
 
+/** 全景では、うしろへ回ると木の中に入ってしまうので、左右の見回せる角度を限る */
+function aim() {
+  const free = now !== 'meadow' || near;
+  controls.minAzimuthAngle = free ? -Infinity : -1.2; controls.maxAzimuthAngle = free ? Infinity : 1.2;
+}
+/** 説明文を下に置く画面か（style.css の条件と同じ） */
+const stacked = matchMedia('(max-width: 760px), (orientation: portrait) and (max-width: 1000px)');
+
 function resize() {
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = innerHeight, turned = (camera.aspect < 1) !== (w / h < 1);
   renderer.setSize(w, h, false); camera.aspect = w / h;
+  controls.minDistance = now === 'meadow' ? 2 : now === 'rock' ? 3.5 : 1.6; controls.maxDistance = (now === 'meadow' ? 19 : 34) * pullBack();
   // 作り方を見るときは、文字と重ならないようにモデルを右（スマホでは上）へずらす
   const study = now !== 'meadow';
   if (!study) camera.setViewOffset(w, h, 0, h * 0.05, w, h);          // 下のボタンの分だけ景色を上げる
-  else if (w > 760) camera.setViewOffset(w, h, -w * 0.17, 0, w, h);
+  else if (!stacked.matches) camera.setViewOffset(w, h, -w * 0.20, 0, w, h);
   else camera.setViewOffset(w, h, 0, h * 0.17, w, h);
   camera.updateProjectionMatrix();
+  if (turned && window.ready) fly(...cameraFor(now), 0);     // 画面の縦横が入れ替わったら、構図を取り直す
 }
 
 /** 組み立ての演出: 部品を順番に、少し行きすぎてから元の大きさに戻す */
 function assemble(t) {
-  let busy = false;
+  let busy = false; spell.group.visible = t > 3;
   for (const { g, scale, order, flat } of growing) {
     const k = clamp((t - order) / 0.75); if (k < 1) busy = true;
     const e = k <= 0 ? 0.0001 : 1 + 2.4 * (k - 1) ** 3 + 1.4 * (k - 1) ** 2;
@@ -202,13 +221,17 @@ function assemble(t) {
   return busy;
 }
 
-let last = 0, frames = 0, slow = 0;
+let last = 0, frames = 0, slow = 0, thin = 1;
 function loop(ms) {
   const dt = Math.min((ms - last) / 1000 || 0, 0.1); last = ms; time += dt; frames++;
   tick(dt);
   // 重い端末では、少しずつ画面の細かさを下げて滑らかさを優先する
   slow = lerp(slow, dt, 0.05);
-  if (frames > 90 && slow > 0.034 && sharpness > 0.8) { sharpness *= 0.85; renderer.setPixelRatio(sharpness); resize(); frames = 0; }
+  if (frames > 90 && slow > 0.034 && thin > 0.45) {
+    thin *= 0.8; lawns.forEach((g) => g.setCount(Math.round(g.full * thin)));            // まず草を間引く
+    if (sharpness > 0.8) { sharpness *= 0.88; renderer.setPixelRatio(sharpness); resize(); }  // 次に画面の細かさを下げる
+    frames = 0;
+  }
 }
 function tick(dt) {
   AIR.uTime.value = time; AIR.uWind.value = calm ? 0.25 : 1;
@@ -234,9 +257,13 @@ $('dots').onclick = (e) => { const i = e.target.dataset.i; if (i) go(+i); };
 $('prev').onclick = () => go(step - 1);
 $('next').onclick = () => go(step + 1);
 $('cast').onclick = () => { hero.cast(); charge = 0.45; };
-$('near').onclick = () => { near = !near; $('near').setAttribute('aria-pressed', near); $('near').textContent = near ? '全体を見る' : '近くで見る'; fly(...cameraFor('meadow'), 1.6); };
-$('again').onclick = () => { assembling = 0; if (near) $('near').click(); };
-addEventListener('keydown', (e) => { if (now !== 'meadow') { if (e.key === 'ArrowRight') go(step + 1); if (e.key === 'ArrowLeft') go(step - 1); } });
+$('near').onclick = () => { near = !near; $('near').setAttribute('aria-pressed', near); $('near').textContent = near ? '全体を見る' : '近くで見る'; aim(); fly(...cameraFor('meadow'), 1.6); };
+$('again').onclick = () => {
+  charge = -1; spell.setStep(-1);                 // 出ている魔法は消しておく
+  if (!calm) assembling = 0;
+  if (near) $('near').click(); else fly(...cameraFor('meadow'));
+};
+addEventListener('keydown', (e) => { if (now !== 'meadow' && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)) { if (e.key === 'ArrowRight') go(step + 1); if (e.key === 'ArrowLeft') go(step - 1); } });
 addEventListener('hashchange', () => open(location.hash.slice(1) || 'meadow'));
 addEventListener('resize', resize);
 controls.addEventListener('start', () => { flight = null; });
@@ -249,7 +276,7 @@ async function start() {
     await Promise.all(names.map(async (n) => { mod[n] = await import(`./${n}.js`); }));
     await buildWorld(tell);
   } catch (err) {
-    console.error(err); $('loading').firstElementChild.textContent = '組み立てられませんでした'; $('what').textContent = String(err.message ?? err); return;
+    console.error(err); fail(String(err.message ?? err)); return;
   }
   const kept = window.claude?.hot?.data ?? {};
   $('parts').hidden = false; window.claude?.hot?.snapshot?.(() => ({ now, step }));
