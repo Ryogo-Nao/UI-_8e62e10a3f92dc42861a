@@ -244,7 +244,7 @@ const TONES = {
 /** 岩の塗り。uStep: 0 粘土 / 1,2 粘土＋表面の模様 / 3 割れた縁を橙 / 4 岩の色 / 5 苔 */
 function rockMaterial(tone, moss, seed, uStep) {
   const [cool, warm] = TONES[tone] ?? TONES.pale;
-  return toon({
+  return toon({ peek: true,
     soft: [0.02, 0.42], shadowSide: THREE.FrontSide,             // 影の根もとに光のすき間が出ないように
     uniforms: { uFace: { value: faceTexture() }, uMoss: { value: moss }, uSeed: { value: (seed * 3.7) % 50 }, uStep },
     vertPars: 'attribute vec2 aRock; varying vec2 vRock; varying vec3 vSpot, vSide;',

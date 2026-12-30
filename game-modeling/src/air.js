@@ -16,6 +16,7 @@ export const AIR = {
   uFog:     { value: 0.0 },                         // かすみの濃さ。0 = なし
   uWind:    { value: 1.0 },
   uHero:    { value: new THREE.Vector3(0, -99, 0) },  // キャラの足もと。草がよける（-99 = いない）
+  uPeek:    { value: new THREE.Vector4(0, 0, 1, 0) },  // カメラから見たキャラの位置 xyz と、透かす強さ w（0 = 透かさない）
 };
 
 /** "#6CAD42" を GLSL の vec3(...) に変える（計算に合う明るさへの変換こみ） */
@@ -44,14 +45,28 @@ vec3 windAt(vec3 world, float sway){
  *  o.soft     : [lo, hi] 日かげ→日なたが切り替わる範囲。狭いほどくっきり
  *  o.noFlip   : true なら裏面でも法線を反転しない（葉・草向け）
  */
+// キャラの手前にある木や岩に、画面で見て丸い「のぞき穴」を開ける。
+// 半透明にすると描く順番の問題が出るので、点々に捨てて（discard）透けて見せる。
+const PEEK = /* glsl */ `
+  if (uPeek.w > 0.0) {
+    vec3 at = -vViewPosition;                                   // このドットの、カメラから見た位置
+    if (at.z > uPeek.z + 0.45) {                                // キャラより手前にある
+      vec2 off = at.xy / -at.z - uPeek.xy / -uPeek.z;           // 画面の上での、キャラとのずれ
+      float hole = uPeek.w * (1.0 - smoothstep(0.75, 1.0, length(off * vec2(1.35, 1.0)) * -uPeek.z / 1.45));
+      vec2 px = mod(gl_FragCoord.xy, 4.0);                      // 4×4 のモザイク模様で、まばらに捨てる
+      float grain = fract((px.x * 5.0 + px.y * 7.0 + floor(px.x * 0.5) * 3.0) / 16.0);
+      if (grain < hole * 0.95) discard;
+    }
+  }`;
+
 export function toon(o = {}) {
   const { uniforms = {}, vertPars = '', vertMove = '', fragPars = '', paint = '', normal = '',
-          lightMod = '', soft = [0.05, 0.35], noFlip = false, ...rest } = o;
+          lightMod = '', soft = [0.05, 0.35], noFlip = false, peek = false, ...rest } = o;
   const mat = new THREE.MeshLambertMaterial(rest);
   const f = (n) => Number(n).toFixed(4);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, AIR, uniforms);
-    const shared = `uniform float uTime, uFog, uWind; uniform vec3 uSunDir, uSunTint, uShade, uMist, uHero;
+    const shared = `uniform float uTime, uFog, uWind; uniform vec3 uSunDir, uSunTint, uShade, uMist, uHero; uniform vec4 uPeek;
       varying vec3 vWorld; varying vec3 vUp;\n${NOISE_GLSL}\n${WIND_GLSL}\n`;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\n${shared}${vertPars}`)
@@ -79,6 +94,7 @@ export function toon(o = {}) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${noFlip ? 'normal = normalize(vNormal);' : ''}\n${normal}`)
       .replace('#include <opaque_fragment>', `
+        ${peek ? PEEK : ''}
         vec3 paint = diffuseColor.rgb; float light = clamp(reflectedLight.directDiffuse.r, 0.0, 1.0);
         ${paint}\n${lightMod}
         outgoingLight = sunlit(paint, light) + totalEmissiveRadiance;
@@ -86,7 +102,7 @@ export function toon(o = {}) {
         outgoingLight = mix(outgoingLight, uMist, 1.0 - exp(-pow(far_ * uFog, 1.5)));
         #include <opaque_fragment>`);
   };
-  const key = JSON.stringify([vertPars, vertMove, fragPars, paint, normal, lightMod, soft, noFlip]);
+  const key = JSON.stringify([vertPars, vertMove, fragPars, paint, normal, lightMod, soft, noFlip, peek]);
   mat.customProgramCacheKey = () => key;
   return mat;
 }

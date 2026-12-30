@@ -154,12 +154,15 @@ let charge = -1;   // 杖を上げてから魔法が出るまでの残り秒数
 const pullBack = () => (camera.aspect < 1 ? lerp(1.75, 1, clamp((camera.aspect - 0.45) / 0.55)) : 1);
 let now = 'meadow', step = 0, near = false, walking = false, flight = null, time = 0, assembling = -1;
 
+/** 見る点を中心にした、カメラの [角度, 水平の距離, 高さ]。まっすぐ飛ぶとキャラを突きぬけるので、回りこませるために使う */
+const around = (cam, at) => [Math.atan2(cam.x - at.x, cam.z - at.z), Math.hypot(cam.x - at.x, cam.z - at.z), cam.y - at.y];
 /** カメラを今の場所から目的地まで、なめらかに飛ばす */
 function fly(cam, look, seconds = 1.1, wide = true) {
   const to = new THREE.Vector3(...cam), at = new THREE.Vector3(...look);
   if (wide) to.sub(at).multiplyScalar(pullBack()).add(at);
-  if (calm || !seconds) { camera.position.copy(to); controls.target.copy(at); flight = null; controls.update(); return; }
-  flight = { from: camera.position.clone(), fromAt: controls.target.clone(), to, at, t: 0, seconds };
+  if (calm || !seconds) { camera.position.copy(to); controls.target.copy(at); flight = null; aim(); controls.update(); return; }
+  flight = { from: around(camera.position, controls.target), fromAt: controls.target.clone(), to: around(to, at), at, t: 0, seconds };
+  aim();
 }
 function cameraFor(name) {
   const p = PARTS[name];
@@ -206,8 +209,9 @@ function go(i, move = true) {
 
 /** 全景では、うしろへ回ると木の中に入ってしまうので、左右の見回せる角度を限る */
 function aim() {
-  const free = now !== 'meadow' || near || walking;
+  const free = now !== 'meadow' || near || walking || flight;        // 飛んでいる間は制限しない（途中で急に飛ぶのを防ぐ）
   controls.minPolarAngle = walking ? Math.PI * 0.33 : 0;             // 歩くとき、真上から葉の中に入らないようにする
+  controls.maxDistance = flight ? Infinity : walking ? 6.5 : (now === 'meadow' ? 19 : 34) * pullBack();
   controls.minAzimuthAngle = free ? -Infinity : -1.2; controls.maxAzimuthAngle = free ? Infinity : 1.2;
 }
 /** 説明文を下に置く画面か（style.css の条件と同じ） */
@@ -216,7 +220,7 @@ const stacked = matchMedia('(max-width: 760px), (orientation: portrait) and (max
 function resize() {
   const w = innerWidth, h = innerHeight, turned = (camera.aspect < 1) !== (w / h < 1);
   renderer.setSize(w, h, false); camera.aspect = w / h;
-  controls.minDistance = now === 'meadow' ? 2 : now === 'rock' ? 3.5 : 1.6; controls.maxDistance = walking ? 6.5 : (now === 'meadow' ? 19 : 34) * pullBack();
+  controls.minDistance = now === 'meadow' ? 2 : now === 'rock' ? 3.5 : 1.6; aim();
   // 作り方を見るときは、文字と重ならないようにモデルを右（スマホでは上）へずらす
   const study = now !== 'meadow';
   if (!study) camera.setViewOffset(w, h, 0, h * 0.05, w, h);          // 下のボタンの分だけ景色を上げる
@@ -256,9 +260,19 @@ function startWalk() {
 function stopWalk(move = true) {
   walking = false; input.clear(); hero.walk(0); walker.speed = 0;
   // 全景に写らない所まで行っていたら、はじめの場所へ戻す
-  const { x, z } = walker; if (z > 9 || z < -7 || Math.abs(x - 1) > (16 - z) * 0.4) walker.reset();
-  settle(); showButtons();
-  if (move) fly(...cameraFor('meadow'), 1.6);
+  settle(); const home = !inView(); if (home) { walker.reset(); settle(); }
+  showButtons();
+  // 場所が変わるときは、長く飛ぶと木の中を通るので、場面を切りかえて明るくしていく
+  if (move) fly(...cameraFor('meadow'), home ? 0 : 1.6);
+  if (move && home) $('view').animate([{ opacity: 0 }, { opacity: 1 }], 500);
+}
+/** 全景のカメラから見て、キャラが画面の中ほどに入り、木などに隠れないか（スマホとパソコンで写る広さが違うので、実際に映して調べる） */
+function inView() {
+  const { x, y, z } = hero.group.position; if (z > 9 || z < -7) return false;
+  const [cam, look] = cameraFor('meadow'), at = new THREE.Vector3(...look), eye = camera.clone();
+  eye.position.set(...cam).sub(at).multiplyScalar(pullBack()).add(at); eye.lookAt(at); eye.updateMatrixWorld();
+  const p = new THREE.Vector3(x, y + 0.8, z).project(eye);          // 画面の端が ±1 になる座標
+  return Math.abs(p.x) < 0.85 && Math.abs(p.y) < 0.85 && clearView(new THREE.Vector3(x, y + SHOULDER, z), eye.position, screens) === 1;
 }
 /** 計算した位置と向きを、キャラ・魔法・草に伝える */
 function settle() {
@@ -273,12 +287,12 @@ function showButtons() {
   $('near').setAttribute('aria-pressed', near); $('near').textContent = near ? '全体を見る' : '近くで見る';
   $('stick').hidden = !(walking && phone);
   $('tips').hidden = !walking; $('tips').style.opacity = 1;
-  $('tips').textContent = phone ? '左の丸で歩く（大きくたおすと走る）' : 'WASD か矢印キーで歩く　Shift で走る　ドラッグで見回す';
+  $('tips').textContent = phone ? '左の丸で歩く　画面をなぞると見回す' : 'WASD か矢印キーで歩く　Shift で走る　ドラッグで見回す';
   aim(); resize();
 }
 function walk(dt) {
   const { x: right, y: ahead } = input.read(), a = controls.getAzimuthalAngle();
-  frozen -= dt; resting += dt;
+  resting += dt;
   const go = frozen > 0 ? 0 : 1, was = hero.group.position.clone();
   // 「画面の奥」がどの方角かは、カメラの向き a で決まる
   walker.step(dt, (right * Math.cos(a) - ahead * Math.sin(a)) * go, (-right * Math.sin(a) - ahead * Math.cos(a)) * go);
@@ -286,10 +300,11 @@ function walk(dt) {
   if (walker.speed > 1) $('tips').style.opacity = 0;                 // 歩けたら説明は消す
   // キャラが動いた分だけ、カメラも同じだけ動かす
   const moved = hero.group.position.clone().sub(was);
-  for (const v of flight ? [camera.position, controls.target, flight.from, flight.fromAt, flight.to, flight.at] : [camera.position, controls.target]) v.add(moved);
-  // 自分で見回していないときは、ゆっくりうしろへ回りこむ
+  for (const v of flight ? [camera.position, controls.target, flight.fromAt, flight.at] : [camera.position, controls.target]) v.add(moved);
+  // 自分で見回していないときは、ゆっくりうしろへ回りこむ。
+  // 真横や手前へ進むときは回さない（回すと「横」の向きも変わり続けて、円をえがいてしまう）
   if (!calm && !flight && resting > 1.2 && walker.speed > 0.5) {
-    const turn = Math.sin(turnBetween(a, walker.yaw + Math.PI)) * 0.9 * dt * Math.min(1, walker.speed / 1.7);
+    const turn = Math.sin(turnBetween(a, walker.yaw + Math.PI)) * 0.9 * dt * Math.min(1, walker.speed / 1.7) * Math.max(0, ahead) / (Math.hypot(right, ahead) || 1);
     camera.position.sub(controls.target).applyAxisAngle(camera.up, turn).add(controls.target);
   }
 }
@@ -305,7 +320,8 @@ function moveSun() {
 const seat = new THREE.Vector3();
 function duck(dt) {
   seat.copy(camera.position);
-  const open = clearView(controls.target, seat, screens);
+  // 近づくのは 2.6m まで。それより手前の木や岩は、uPeek ののぞき穴で透かす
+  const open = Math.max(clearView(controls.target, seat, screens), Math.min(1, 2.6 / seat.distanceTo(controls.target)));
   boom += (open - boom) * (1 - Math.exp(-(open < boom ? 14 : 2.5) * dt));
   camera.position.lerpVectors(controls.target, seat, boom);
   camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 0.35);
@@ -328,11 +344,13 @@ function tick(dt) {
   if (flight) {
     flight.t = Math.min(1, flight.t + dt / flight.seconds);
     const e = flight.t * flight.t * (3 - 2 * flight.t);
-    camera.position.lerpVectors(flight.from, flight.to, e); controls.target.lerpVectors(flight.fromAt, flight.at, e);
-    if (flight.t === 1) flight = null;
+    const { from, to } = flight, a = from[0] + turnBetween(from[0], to[0]) * e, far = lerp(from[1], to[1], e);
+    controls.target.lerpVectors(flight.fromAt, flight.at, e);
+    camera.position.set(Math.sin(a) * far, lerp(from[2], to[2], e), Math.cos(a) * far).add(controls.target);
+    if (flight.t === 1) { flight = null; aim(); }
   }
   if (walking) walk(dt);
-  castLeft -= dt;
+  castLeft -= dt; frozen -= dt;
   controls.update();
   if (charge > 0 && (charge -= dt) <= 0) { spell.burst(); castLeft = 4; }
   if (assembling >= 0) { assembling += dt; if (!assemble(assembling)) assembling = -1; }
@@ -341,6 +359,11 @@ function tick(dt) {
   if (now === 'meadow') { AIR.uHero.value.copy(hero.group.position); moveSun(); } else AIR.uHero.value.y = -99;
   if (frames % 2 === 0) renderer.shadowMap.needsUpdate = true;
   if (walking && !flight) duck(dt);
+  const peek = AIR.uPeek.value;                                      // 手前の木を透かすため、カメラから見たキャラの位置を伝える
+  if (now === 'meadow' && (walking || near)) {
+    camera.updateMatrixWorld(); const p = hero.group.position.clone(); p.y += 0.85; p.applyMatrix4(camera.matrixWorldInverse);
+    peek.set(p.x, p.y, p.z, Math.min(1, peek.w + dt * 2));
+  } else peek.w = 0;
   renderer.render(now === 'meadow' ? world : room, camera);
   if (walking && !flight) camera.position.copy(seat);
 }
@@ -352,7 +375,7 @@ $('dots').onclick = (e) => { const i = e.target.dataset.i; if (i) go(+i); };
 $('prev').onclick = () => go(step - 1);
 $('next').onclick = () => go(step + 1);
 $('walk').onclick = () => { $('walk').blur(); walking ? stopWalk() : startWalk(); };
-$('cast').onclick = () => { castLeft = 0; if (walking) settle(); hero.cast(); charge = 0.45; frozen = 1.3; };   // 出す間は足を止める
+$('cast').onclick = () => { castLeft = 0; settle(); hero.cast(); charge = 0.45; frozen = 1.3; };   // 出す間は足を止める
 $('near').onclick = () => { near = !near; showButtons(); fly(...cameraFor('meadow'), 1.6); };
 $('again').onclick = () => {
   charge = -1; spell.setStep(-1);                 // 出ている魔法は消しておく
@@ -362,12 +385,14 @@ $('again').onclick = () => {
 };
 addEventListener('keydown', (e) => {
   if (e.altKey || e.ctrlKey || e.metaKey || !window.ready) return;
-  if (now === 'meadow') { if (input.press(e)) { startWalk(); e.preventDefault(); } return; }      // 全景でキーを押したら、そのまま歩き出す
+  if (now === 'meadow') { if (input.press(e)) { if (!e.repeat) startWalk(); e.preventDefault(); } return; }      // 全景でキーを押したら、そのまま歩き出す
   if (!e.shiftKey) { if (e.key === 'ArrowRight') go(step + 1); if (e.key === 'ArrowLeft') go(step - 1); }
 });
 addEventListener('hashchange', () => open(location.hash.slice(1) || 'meadow'));
 addEventListener('resize', resize);
-controls.addEventListener('start', () => { if (!walking) flight = null; resting = -999; });
+controls.addEventListener('start', () => { resting = -999; if (flight && now !== 'meadow') { flight = null; aim(); } });
+// Shift を押しながらのドラッグは、部品集の決まりでは「平行移動」になる。走りながらでも見回せるように入れかえる
+addEventListener('pointerdown', (e) => { controls.mouseButtons.LEFT = e.shiftKey || e.ctrlKey || e.metaKey ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; }, true);
 controls.addEventListener('end', () => { resting = 0; });
 
 // ───────── はじまり ─────────

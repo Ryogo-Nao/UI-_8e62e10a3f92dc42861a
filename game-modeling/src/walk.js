@@ -25,13 +25,16 @@ export function createInput(stick) {
   stick.addEventListener('pointerdown', (e) => { if (finger !== null) return; finger = e.pointerId; stick.setPointerCapture(finger); pull(e); e.preventDefault(); });
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === finger) pull(e); });
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(name, letGo);
-  addEventListener('keyup', (e) => { held.delete(e.code); shift = e.shiftKey; });
+  addEventListener('keyup', (e) => {
+    held.delete(e.code); shift = e.shiftKey;
+    if (e.key === 'Meta') held.clear();   // Mac は Cmd を押している間、ほかのキーを離したことを知らせてくれない
+  });
   const clear = () => { held.clear(); shift = false; letGo(); };
   addEventListener('blur', clear);    // 別の画面へ移ったとき、押しっぱなし扱いにしない
   return {
     clear,
     /** 移動のキーなら覚えて true を返す */
-    press(e) { shift = e.shiftKey; if (!KEYS[e.code]) return false; held.add(e.code); return true; },
+    press(e) { shift = e.shiftKey; if (!KEYS[e.code]) return false; if (!e.repeat) held.add(e.code); return true; },
     read() {
       let x = 0, y = 0;
       for (const k of held) { x += KEYS[k][0]; y += KEYS[k][1]; }
@@ -110,8 +113,8 @@ export function createWalker({ x, z, yaw, blocks, area }) {
 /** カメラとキャラの間に物があるとき、どこまで近づけば見えるかを 0〜1 で返す。
  *  screens = [{x, z, r, low, high}] 高さ low〜high の円柱として調べる */
 export function clearView(from, to, screens) {
-  const N = 24;
-  for (let i = 3; i <= N; i++) {
+  const far = from.distanceTo(to), N = Math.ceil(far / 0.15);   // 15cm ごとに調べる（荒いと、細い幹を見落とす）
+  for (let i = Math.ceil(0.5 / 0.15); i <= N; i++) {
     const t = i / N, x = lerp(from.x, to.x, t), y = lerp(from.y, to.y, t), z = lerp(from.z, to.z, t);
     for (const s of screens) if (y > s.low && y < s.high && (x - s.x) ** 2 + (z - s.z) ** 2 < s.r * s.r) return (i - 1) / N;
   }

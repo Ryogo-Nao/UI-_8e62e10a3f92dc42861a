@@ -71,4 +71,5 @@ small { color: var(--soft); font-size: 14px; }
   #lesson { top: auto; bottom: 62px; transform: none; left: 20px; }
   #code { font-size: 14px; margin-bottom: 8px; } #title { font-size: 21px; } #note { font-size: 14px; margin: 4px 0; }
 }
+@media (max-width: 380px) { #stick { width: 104px; height: 104px; left: 12px; bottom: 72px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

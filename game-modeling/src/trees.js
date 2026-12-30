@@ -98,7 +98,7 @@ const foliageUniforms = (colors, mode) => ({
 });
 const FOLIAGE_PARS = 'uniform vec3 uDeep, uMid, uHigh, uClay; uniform float uMode; varying vec2 vInfo;';
 
-const leafMaterial = (colors, mode) => once(`leaf${colors}${mode}`, () => toon({
+const leafMaterial = (colors, mode) => once(`leaf${colors}${mode}`, () => toon({ peek: true,
   map: leafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, noFlip: true, soft: [-0.30, 0.95],
   uniforms: foliageUniforms(colors, mode),
   vertPars: 'attribute vec4 aBlob; attribute vec4 aInfo; attribute vec3 aCrown; varying vec2 vInfo; uniform float uMode;',
@@ -120,12 +120,12 @@ const leafMaterial = (colors, mode) => once(`leaf${colors}${mode}`, () => toon({
   fragPars: FOLIAGE_PARS,
   paint: FOLIAGE_PAINT,
 }));
-const coreMaterial = (colors, mode) => once(`core${colors}${mode}`, () => toon({
+const coreMaterial = (colors, mode) => once(`core${colors}${mode}`, () => toon({ peek: true,
   soft: [-0.30, 0.95], uniforms: foliageUniforms(colors, mode),
   vertPars: 'attribute vec2 aShade; varying vec2 vInfo;', vertMove: 'vInfo = aShade;',
   fragPars: FOLIAGE_PARS, paint: `paint = vec3(0.22);${FOLIAGE_PAINT}`,
 }));
-const barkMaterial = (clay) => once(`bark${clay}`, () => toon({
+const barkMaterial = (clay) => once(`bark${clay}`, () => toon({ peek: true,
   soft: [-0.05, 0.55], uniforms: { uDark: { value: new THREE.Color('#6E5A48') }, uPale: { value: new THREE.Color('#9E866B') },
     uClay: { value: new THREE.Color(CLAY) }, uIsClay: { value: clay ? 1 : 0 } },
   vertPars: 'attribute vec3 aBark; varying vec3 vBark;', vertMove: 'vBark = aBark;',

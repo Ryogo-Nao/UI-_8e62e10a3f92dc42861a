@@ -27,6 +27,7 @@ if (kind) {
   await touch('pointerdown', cx, cy - 25); await run(1.5); const w = await me(); check(w.z < a.z - 1 && w.speed < 1.8, `スティックを少したおすと奥へ歩く (${w.speed.toFixed(2)} m/s)`); await shot('p1');
   await touch('pointermove', cx + 60, cy); await run(1.5); const r = await me(); check(r.speed > 3, `大きくたおすと走る (${r.speed.toFixed(2)} m/s)`); await shot('p2');
   await touch('pointerup', cx, cy); await run(1); check((await me()).speed === 0, '指を離すと止まる');
+  await p.evaluate(() => Object.assign(meadow.walker, { x: -2.5, z: 4 })); await run(0.5); await p.tap('#walk'); await run(3); check((await me()).x === 2.4, 'やめた場所が画面の外なら、はじめの場所へ戻る'); await shot('p3');
 } else {
   const a = await me();
   await p.keyboard.down('KeyW'); await run(2.2); let m = await me();
@@ -42,6 +43,21 @@ if (kind) {
   check(hit.ok && hit.deep < 0.03 && hit.trip > 800 && hit.stuck < 8 && hit.far[0] <= 15 && hit.far[1] <= 30, `ぶつかり判定 ${JSON.stringify(hit)}`);
   await p.evaluate(() => { Object.assign(meadow.walker, { x: -2, z: -6.5, yaw: 0, speed: 0 }); }); await run(1.5); await shot('w6');
   await p.evaluate(() => { Object.assign(meadow.walker, { x: 2, z: 20, yaw: 3 }); }); await run(1.5); await shot('w7');
+  // ダブルチェックで見つかった不具合が、また起きないかを調べる
+  const see = () => p.evaluate(() => { const v = meadow.walker, c = meadow.camera; c.updateMatrixWorld(); const q = c.position.clone().set(v.x, 1, v.z).project(c);
+    return { dist: c.position.distanceTo(meadow.controls.target), a: meadow.controls.getAzimuthalAngle(), px: q.x, py: q.y }; });
+  const place = (x, z, yaw) => p.evaluate(([x, z, yaw]) => Object.assign(meadow.walker, { x, z, yaw, speed: 0 }), [x, z, yaw]);
+  await place(-2, -5.1, 0); await run(2); await shot('r_tree');
+  await p.keyboard.down('Shift'); let s0 = await see(); await p.mouse.move(500, 250); await p.mouse.down(); await p.mouse.move(700, 250, { steps: 5 }); await run(0.2); await p.mouse.up(); await p.keyboard.up('Shift');
+  check(Math.abs((await see()).a - s0.a) > 0.5, 'Shift を押しながらでも見回せる');
+  await place(3.2, 14, 0); await run(0.5); await p.keyboard.down('KeyD'); let far = 0; for (let i = 0; i < 6; i++) { await run(1); const q = await me(); far = Math.max(far, Math.hypot(q.x - 3.2, q.z - 14)); } await p.keyboard.up('KeyD');
+  m = await me(); check(Math.hypot(m.x - 3.2, m.z - 14) > far - 0.1 && far > 6, `真横へまっすぐ歩ける (6秒で ${far.toFixed(1)}m)`);
+  await place(2.4, 4.5, 0); await run(6); await p.keyboard.down('KeyW'); await run(0.3); await p.click('#walk'); await p.keyboard.down('KeyW'); check(!(await p.evaluate(() => document.body.classList.contains('walking'))), 'W を押したまま「やめる」でも、また歩き出さない'); await p.keyboard.up('KeyW');
+  await run(3); await p.click('#cast'); await run(8); s0 = await see(); await p.keyboard.down('KeyW'); await run(0.05); let s1 = await see(); check(Math.abs(s1.dist - s0.dist) < 1.5, `歩き始めにカメラが飛ばない (${s0.dist.toFixed(1)} → ${s1.dist.toFixed(1)}m)`);
+  let low = 9; for (let i = 0; i < 12; i++) { await run(0.1); low = Math.min(low, (await see()).py); } check((await me()).speed > 1 && low > -0.95, `歩き始めにキャラが写っている (いちばん下 ${low.toFixed(2)})`); await p.keyboard.up('KeyW');
+  await place(-2, -6.2, 0); await run(1); await p.click('#cast'); await run(1); await p.click('#walk'); await run(1); check((await me()).z === 4.5, '木に隠れる場所でやめたら、はじめの場所へ戻る'); await run(1); await p.click('#cast'); await run(1.2); await shot('r_cast'); await run(4); await p.keyboard.down('KeyW'); await run(1.4); await p.keyboard.up('KeyW');
+  await place(-2, -3.42, 3.14); await run(1); await p.click('#walk'); await run(2); await p.click('#near'); await run(2.5); await shot('r_near'); await p.click('#near'); await run(2);
+  await p.keyboard.press('KeyW'); await run(1.5); await place(2, 22, 3); await run(1);
   await p.click('#walk'); await run(3); m = await me(); check(m.z === 4.5, 'やめると、はじめの場所へ戻る'); await shot('w8');
 }
 await b.close(); server.close(); process.exit(bad ? 1 : 0);
